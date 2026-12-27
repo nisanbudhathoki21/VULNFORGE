@@ -364,7 +364,7 @@ No copy of the Windows repository exists in this environment. The search covered
 | `labs/research_fixture.py` | `/` page with one JSON-encoded form; `flaky-once` mode |
 | `docs/COVERAGE_MATRIX.md` | Regenerated from the renderer (not hand-edited) |
 | `vulnforge/tests/test_coverage_registry.py`, `test_vulnerability_profiles.py` | Pinned counts updated (core 47 to 48, supported 33 to 34, PARTIALLY_IMPLEMENTED 8 to 9), with the reason in a comment |
-| `vulnforge/tests/test_json_type_confusion_integration.py` (new) | 23 tests, all through `run_scan`, the store, the dashboard route, or the CLI, plus unit tests for discovery and decision rules |
+| `vulnforge/tests/test_json_type_confusion_integration.py` (new) | 21 tests, all through `run_scan`, the store, the dashboard route, or the CLI, plus unit tests for discovery and decision rules |
 
 **Gates, in order:** registry selection (class not in the test portfolio means no records and no requests) → active flag → profile allows active → profile gate → scope check per candidate → budget check (8 requests needed; a partial run is never started) → candidate cap (3 per scan). Every skip is recorded with a reason.
 
