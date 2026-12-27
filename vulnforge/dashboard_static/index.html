@@ -25,6 +25,7 @@
         <button class="nav-link" data-route="endpoints"><span class="nav-icon">⌘</span><span>Endpoints</span></button>
         <button class="nav-link" data-route="parameters"><span class="nav-icon">◌</span><span>Parameters</span></button>
         <button class="nav-link" data-route="research"><span class="nav-icon">⇢</span><span>Research model</span></button>
+        <button class="nav-link" data-route="agent"><span class="nav-icon">◎</span><span>Assessment agent</span></button>
         <button class="nav-link" data-route="technologies"><span class="nav-icon">▦</span><span>Technologies</span></button>
         <div class="nav-section-label">SECURITY</div>
         <button class="nav-link" data-route="findings"><span class="nav-icon">◇</span><span>Findings</span></button>
@@ -411,6 +412,33 @@
         </section>
 
         <section class="view" id="view-technologies" data-view="technologies"><div class="page-heading"><p class="eyebrow">DISCOVERY</p><h1>Technologies</h1><p class="muted">Passive fingerprint signals only. These indicate observed evidence; they do not prove a specific deployment or version.</p></div><section class="panel data-filters"><label class="filter-field filter-search"><span>Technology search</span><input id="technology-search" class="filter-input" type="search" placeholder="Search technology name"></label><button class="button button-secondary" id="technology-refresh">Refresh</button></section><section class="panel table-panel"><div class="table-wrap"><table><thead><tr><th>Scan</th><th>Target</th><th>Name</th><th>Category</th><th>Confidence</th><th>Observed signals</th></tr></thead><tbody id="technologies-table-body"><tr><td colspan="6" class="table-empty">Loading observed technologies…</td></tr></tbody></table></div></section></section>
+        <section class="view" id="view-agent" data-view="agent">
+          <div class="page-heading"><p class="eyebrow">ASSESSMENT</p><h1>Assessment agent</h1><p class="muted">A deterministic decision engine plans rounds from scan evidence. No AI provider is used in this build. Hypotheses are proposals; only scanner-verified findings are results.</p></div>
+          <section class="panel agent-create"><h2>New assessment</h2>
+            <form id="agent-create-form" class="agent-form">
+              <label class="filter-field filter-search"><span>Target URL</span><input id="agent-target" class="filter-input" type="url" required placeholder="http://127.0.0.1:9001/"></label>
+              <label class="filter-field"><span>Safety mode</span><select id="agent-safety" class="filter-select"><option value="safe-active">Safe active</option><option value="lab">Lab (loopback only)</option></select></label>
+              <label class="filter-field"><span>Priority profile</span><select id="agent-profile" class="filter-select"><option>full</option><option>critical</option><option>high</option><option>medium</option><option>low</option></select></label>
+              <label class="filter-field"><span>Max rounds</span><input id="agent-rounds" class="filter-input" type="number" min="1" max="5" value="3"></label>
+              <label class="filter-field"><span>Reasoning provider</span><select id="agent-provider" class="filter-select"><option value="deterministic">Deterministic (no AI)</option></select></label>
+              <label class="agent-check"><input id="agent-authorized" type="checkbox"> I own this target or am explicitly authorized to test it.</label>
+              <button class="button button-primary" type="submit">Start assessment</button>
+            </form>
+            <p id="agent-create-error" class="form-error" role="alert" hidden></p>
+          </section>
+          <section class="panel table-panel"><div class="table-wrap"><table><thead><tr><th>Assessment</th><th>Target</th><th>Status</th><th>Mode</th><th>Updated</th></tr></thead><tbody id="agent-list-body"><tr><td colspan="5" class="table-empty">No assessments yet.</td></tr></tbody></table></div></section>
+          <section class="panel agent-detail" id="agent-detail" hidden>
+            <div class="agent-controls"><h2 id="agent-detail-title"></h2>
+              <button class="button button-secondary" id="agent-pause" type="button">Pause</button>
+              <button class="button button-secondary" id="agent-resume" type="button">Resume</button>
+              <button class="button button-quiet" id="agent-stop" type="button">Stop</button></div>
+            <p id="agent-status-note" class="muted"></p>
+            <div id="agent-approvals"></div>
+            <h3>Reasoning</h3><ul id="agent-reasoning"></ul>
+            <h3>Rounds</h3><pre id="agent-rounds-out" class="traffic-code"></pre>
+            <h3>Hypotheses (proposals, not findings)</h3><div class="table-wrap"><table><thead><tr><th>Class</th><th>Claim</th><th>Status</th><th>Scanner result</th></tr></thead><tbody id="agent-hyp-body"></tbody></table></div>
+          </section>
+        </section>
         <section class="view" id="view-findings" data-view="findings"><div class="page-heading"><p class="eyebrow">SECURITY</p><h1>Findings</h1><p class="muted">Backend records only; candidates and verified findings are shown as distinct states.</p></div><section class="panel data-filters"><label class="filter-field"><span>Status</span><select id="finding-status-filter" class="filter-select"><option value="">All stored statuses</option><option value="VERIFIED">VERIFIED</option><option value="CANDIDATE">CANDIDATE</option><option value="REPRODUCED">REPRODUCED</option><option value="KILLED">KILLED</option></select></label><label class="filter-field"><span>Severity</span><select id="finding-severity-filter" class="filter-select"><option value="">All severities</option><option>critical</option><option>high</option><option>medium</option><option>low</option><option>info</option></select></label><label class="filter-field filter-search"><span>Search</span><input id="finding-search" class="filter-input" type="search" placeholder="Title, category, endpoint"></label><button class="button button-secondary" id="findings-refresh">Refresh</button></section><section class="panel table-panel"><div class="table-wrap"><table><thead><tr><th>Status</th><th>Severity</th><th>Title</th><th>Category</th><th>Target / endpoint</th><th>Parameter</th><th>Scan</th></tr></thead><tbody id="findings-table-body"><tr><td colspan="7" class="table-empty">Loading finding records…</td></tr></tbody></table></div></section></section>
         <section class="view" id="view-verified" data-view="verified"><div class="page-heading"><p class="eyebrow">SECURITY</p><h1>Verified findings</h1><p class="muted">Only findings with the backend status VERIFIED are included.</p></div><section class="panel table-panel"><div class="table-wrap"><table><thead><tr><th>Severity</th><th>Title</th><th>Target / endpoint</th><th>Parameter</th><th>Confidence</th><th>Scan</th></tr></thead><tbody id="verified-table-body"><tr><td colspan="6" class="table-empty">Loading verified findings…</td></tr></tbody></table></div></section></section>
         <section class="view" id="view-evidence" data-view="evidence"><div class="page-heading"><p class="eyebrow">SECURITY</p><h1>Evidence</h1><p class="muted">Persisted evidence linked to findings and tests; response content is inert text.</p></div><section class="panel data-filters"><label class="filter-field"><span>Scan</span><select id="evidence-scan-filter" class="filter-select"><option value="">All scans</option></select></label><button class="button button-secondary" id="evidence-refresh">Refresh</button></section><section class="panel table-panel"><div class="table-wrap"><table><thead><tr><th>Evidence ID</th><th>Finding</th><th>Test</th><th>Target</th><th>Summary</th></tr></thead><tbody id="evidence-table-body"><tr><td colspan="5" class="table-empty">Loading evidence records…</td></tr></tbody></table></div></section><section class="panel evidence-detail-panel"><h2>Selected evidence</h2><pre id="evidence-detail" class="traffic-code">Select a row to inspect stored evidence.</pre></section></section>
@@ -472,6 +500,7 @@
     </div>
   </div>
   <script src="/static/traffic_inspector.js" defer></script>
+  <script src="/static/agent.js" defer></script>
   <script src="/static/app.js" defer></script>
 </body>
 </html>

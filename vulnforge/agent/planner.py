@@ -38,6 +38,9 @@ CATALOG: Dict[str, Gate] = {
     "bola": Gate("configured_authorization", needs_identity_config=True),
 }
 CONTROLLED_MODES = ("controlled-active", "lab")
+# Policy: these classes send an identity claim or otherwise act as another principal. A human must
+# approve each assessment before they run. Approval is recorded in the assessment memory.
+SENSITIVE_CLASSES = frozenset({"authentication_bypass"})
 
 
 @dataclass

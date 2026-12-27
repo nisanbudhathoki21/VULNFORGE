@@ -10,7 +10,7 @@ from vulnforge.agent import evidence as EV
 from vulnforge.agent.hypotheses import Hypothesis, generate_hypotheses
 from vulnforge.agent.loop import run_assessment
 from vulnforge.agent.memory import AssessmentMemory
-from vulnforge.agent.planner import NEEDS_APPROVAL, RUN, SKIP, plan
+from vulnforge.agent.planner import NEEDS_APPROVAL, RUN, SKIP, SENSITIVE_CLASSES, plan
 from labs.runtime import create_server
 
 
@@ -119,6 +119,9 @@ def lab():
         s.server_close()
 
 
+APPROVED = frozenset({"authentication_bypass"})  # the operator approves the identity probe for these runs
+
+
 def _config(base, port, active=True):
     return ScanConfig(target=base + "/", original_target=base + "/", profile_name="lab",
                       allowed_hosts=["127.0.0.1"], allowed_ports=[port], allowed_methods=["GET"],
@@ -134,7 +137,7 @@ def _auth(port):
 def test_unpatched_lab_is_confirmed_by_the_scanner_through_agent_rounds(lab, tmp_path):
     base, port = lab()
     mem = AssessmentMemory(str(tmp_path / "mem.db"))
-    res = run_assessment(_config(base, port), _auth(port), mem, assessment_id="asm-unpatched", max_rounds=3)
+    res = run_assessment(_config(base, port), _auth(port), mem, assessment_id="asm-unpatched", max_rounds=3, approvals=APPROVED)
     statuses = {(h["class_id"], h["status"]) for h in res["hypotheses"]}
     assert ("path_traversal", "CONFIRMED_BY_SCANNER") in statuses
     assert ("configuration", "CONFIRMED_BY_SCANNER") in statuses
@@ -152,7 +155,7 @@ def test_unpatched_lab_is_confirmed_by_the_scanner_through_agent_rounds(lab, tmp
 def test_patched_lab_refutes_the_same_hypotheses_and_reports_no_confirmed_finding(lab, tmp_path):
     base, port = lab(patched=True)
     mem = AssessmentMemory(str(tmp_path / "mem.db"))
-    res = run_assessment(_config(base, port), _auth(port), mem, assessment_id="asm-patched", max_rounds=3)
+    res = run_assessment(_config(base, port), _auth(port), mem, assessment_id="asm-patched", max_rounds=3, approvals=APPROVED)
     by_class = {h["class_id"]: h["status"] for h in res["hypotheses"]}
     assert by_class["path_traversal"] == "REFUTED_IN_TESTED_SCOPE"
     assert by_class["authentication_bypass"] == "REFUTED_IN_TESTED_SCOPE"
@@ -181,7 +184,8 @@ def test_approval_gate_stops_before_the_sensitive_round_and_resumes_after_grant(
                            max_rounds=3, sensitive=frozenset({"path_traversal"}))
     assert first["pending_approvals"] == ["path_traversal"]
     assert "awaiting human approval" in first["stop_reason"]
-    assert not any(r["kind"] == "verify" for r in first["rounds"])     # nothing ran before the approval
+    ran_first = {c for r in first["rounds"] if r["kind"] == "verify" for c in r["executed"]}
+    assert "path_traversal" not in ran_first                          # the gated class never ran before approval
     assert not any(f["title"].startswith("Path traversal") for f in first["scanner_verified_findings"])
     hist = mem.history("asm-approval")
     assert any(a["class_id"] == "path_traversal" and a["status"] == "PENDING" for a in hist["approvals"])
@@ -194,10 +198,24 @@ def test_approval_gate_stops_before_the_sensitive_round_and_resumes_after_grant(
     mem.close()
 
 
+def test_identity_probe_is_blocked_until_a_human_approves_it(lab, tmp_path):
+    base, port = lab()
+    assert "authentication_bypass" in SENSITIVE_CLASSES
+    mem = AssessmentMemory(str(tmp_path / "mem.db"))
+    res = run_assessment(_config(base, port), _auth(port), mem, assessment_id="asm-default", max_rounds=3)
+    assert res["pending_approvals"] == ["authentication_bypass"]
+    assert not any(f["title"].startswith("Authentication bypass") for f in res["scanner_verified_findings"])
+    executed = {c for r in res["rounds"] if r["kind"] == "verify" for c in r["executed"]}
+    assert "authentication_bypass" not in executed                       # the sensitive class never ran
+    assert executed                                                     # other permitted classes still ran
+    assert "authentication_bypass" not in mem.executed_classes("asm-default")   # persisted record agrees
+    mem.close()
+
+
 def test_round_limit_prevents_any_active_round(lab, tmp_path):
     base, port = lab()
     mem = AssessmentMemory(str(tmp_path / "mem.db"))
-    res = run_assessment(_config(base, port), _auth(port), mem, assessment_id="asm-limit", max_rounds=1)
+    res = run_assessment(_config(base, port), _auth(port), mem, assessment_id="asm-limit", max_rounds=1, approvals=APPROVED)
     assert "round limit" in res["stop_reason"]
     assert not any(r["kind"] == "verify" for r in res["rounds"])
     assert res["hypotheses"] and all(h["status"] in ("PROPOSED", "UNTESTED") for h in res["hypotheses"])
@@ -207,7 +225,7 @@ def test_round_limit_prevents_any_active_round(lab, tmp_path):
 def test_hypotheses_are_stored_separately_and_never_become_findings(lab, tmp_path):
     base, port = lab()
     mem = AssessmentMemory(str(tmp_path / "mem.db"))
-    res = run_assessment(_config(base, port), _auth(port), mem, assessment_id="asm-sep", max_rounds=3)
+    res = run_assessment(_config(base, port), _auth(port), mem, assessment_id="asm-sep", max_rounds=3, approvals=APPROVED)
     hyp_ids = {h["hypothesis_id"] for h in res["hypotheses"]}
     finding_ids = {f["id"] for f in res["scanner_verified_findings"]}
     assert not (hyp_ids & finding_ids)
@@ -221,7 +239,7 @@ def test_research_history_persists_and_reopens(lab, tmp_path):
     base, port = lab()
     path = str(tmp_path / "mem.db")
     mem = AssessmentMemory(path)
-    run_assessment(_config(base, port), _auth(port), mem, assessment_id="asm-persist", max_rounds=3)
+    run_assessment(_config(base, port), _auth(port), mem, assessment_id="asm-persist", max_rounds=3, approvals=APPROVED)
     mem.close()
     reopened = AssessmentMemory(path)
     hist = reopened.history("asm-persist")

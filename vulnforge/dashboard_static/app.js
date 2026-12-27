@@ -3,7 +3,7 @@
 
   const routeTitles = {
     dashboard: 'Dashboard', 'new-scan': 'New scan', scans: 'Scans & history',
-    targets: 'Targets', endpoints: 'Endpoints', parameters: 'Parameters', research: 'Research model', technologies: 'Technologies',
+    targets: 'Targets', endpoints: 'Endpoints', parameters: 'Parameters', research: 'Research model', agent: 'Assessment agent', technologies: 'Technologies',
     findings: 'Findings', verified: 'Verified findings', evidence: 'Evidence',
     reports: 'Reports', traffic: 'HTTP traffic', repeater: 'Repeater', console: 'Live console',
     utilities: 'Utilities', events: 'Scan events', settings: 'Settings', 'scan-live': 'Scan progress'
@@ -50,6 +50,7 @@
     if (route !== 'events' && state.storedEventSource) { state.storedEventSource.close(); state.storedEventSource=null; }
     if (route === 'events') loadEventsPage();
     if (route === 'settings') loadSettingsPage();
+    if (route === 'agent' && window.VulnForgeAgent) window.VulnForgeAgent.load();
     if (route === 'repeater') loadRepeaterHistory();
     if (route !== 'traffic' && state.trafficRefreshTimer) {
       clearInterval(state.trafficRefreshTimer);
