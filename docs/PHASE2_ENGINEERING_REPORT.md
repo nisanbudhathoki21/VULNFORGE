@@ -1,6 +1,6 @@
-# VULNFORGE Phase 2 engineering report (Batches 1–4)
+# VULNFORGE Phase 2 engineering report (Batches 1–8)
 
-Status: **Batches 1–4 complete for their scoped checks. Batches 5–10 not started.** This report covers only the work that is implemented, tested, and listed below.
+Status: **Batches 1–8 implemented for their stated scope, with the limits listed in each section. Batches 9–10 not started.** This report covers only the work that is implemented, tested, and listed below. Nothing is merged or pushed; `main` is at `44baea0`.
 
 ## 1. Baseline and environment
 
@@ -154,3 +154,67 @@ Checked against the live tool, not only the unit tests.
 - **Redirects:** followed manually with each hop re-validated against scope.
 
 Not yet covered in Batch 7: rate-limit and crash-safety checks, PDF content beyond the canary search, and the dashboard's auth model.
+
+## 10. Batch 5: authentication (identity-override probe)
+
+- **Check:** `authentication_bypass` (PARTIALLY_IMPLEMENTED, can_confirm). It sends `X-Lab-User` naming `admin` to the observed `/dashboard`, with an anonymous baseline and a request naming a nonexistent principal as the control. VERIFIED needs the rendered principal marker for the claimed name. A difference without the marker is LIKELY at most.
+- **Gate:** `auth_identity_probe`, allowed only in lab and controlled-active.
+- **Fixture correction (found by a live patched-control check):** the lab honored `X-Lab-User` on the patched build too, so the patched control would have been a false positive. The override is now unpatched-only.
+- **Not done in Batch 5:** JWT/OAuth verification, session fixation and cookie-replay checks, mass assignment, target-side rate-limit testing, and the password-reset token issue. The reset API issues a predictable token on the unpatched lab. That is an account-takeover path. A check would have to consume the token, which changes account state, so it stays manual and waits for the approval gate.
+
+## 11. Batch 6: endpoint correlation
+
+- `vulnforge/engine/endpoint_correlation.py` links observed in-scope 2xx endpoints by shared path template, shared query parameter name, and shared identifier value. It issues no requests and creates no findings.
+- Every correlation carries `authorization_result: NOT_DETERMINED`. A correlation is a lead, not evidence that one endpoint can reach another's data.
+- The attack-path module (`attack_paths.py`) was reviewed and left unchanged. It still models hypothesis paths and single verified components only. Multi-step chaining is not implemented.
+
+## 12. Batch 7: scanner self-security
+
+- **Canary leakage (earlier):** no canary credential appeared in the database or any report format.
+- **Dashboard (finding, verified live):** the dashboard has no user authentication. A foreign `Host` header was accepted on every route, so DNS rebinding could reach the scan-start and repeater APIs. Cross-site forgery was **not** confirmed: a `text/plain` body is rejected with 422, and browsers cannot send a cross-origin JSON body without a preflight this app never answers.
+- **Fix:** a Host allowlist (loopback names by default, plus `VULNFORGE_DASHBOARD_ALLOWED_HOSTS`) returns 421 for other hosts, verified live on a running dashboard. An optional `VULNFORGE_DASHBOARD_TOKEN` is required on every `/api/` route. A non-loopback bind refuses to start without the token.
+- **Limitation:** the bundled UI does not send the token yet. A token-protected deployment is API-only until the UI is updated. The dashboard still has no per-user accounts or audit log.
+- **Scanner rate and budget:** the token-bucket pacing and the request ceiling are tested. The ceiling stops the whole scope.
+- **Crash safety:** a hostile local server (oversized chunked body, invalid bytes, redirect loop, mid-body connection reset, malformed Content-Length, and a crawl over those pages) produces an exchange or a completed crawl, never an unhandled exception. Oversized bodies are capped at `max_response_bytes` with an explicit truncation marker.
+- **Not done in Batch 7:** target-side rate-limit testing (`rate_limit` stays PASSIVE_ONLY), PDF content checks beyond the canary search, and a dashboard accounts or audit-log model.
+
+## 13. Batch 8: assessment agent
+
+**What it is:** `vulnforge/agent/` runs an observe-plan-verify loop over the existing pipeline. It is deterministic. **No language model is connected anywhere in this package.** The result records `reasoning: "deterministic-rules (no language model connected)"`. Anything describing this as AI-driven reasoning would be inaccurate.
+
+Components:
+
+- `evidence.py`: a read-only snapshot of a completed scan (endpoints, parameters, origin, dashboard presence, correlations, matrix statuses).
+- `hypotheses.py`: deterministic rules (R-TRAV-1, R-EXP-1, R-IDENT-1, R-REFL-1, R-SQLI-1, R-REDIR-1, R-CORS-1, R-BOLA-1). Each hypothesis cites the observed evidence and records a heuristic prior. Hypotheses are stored in their own table and are never added to findings.
+- `planner.py`: one decision per class, each with a reason: RUN, SKIP, or NEEDS_APPROVAL. Checks evidence, the safety mode, the portfolio, scope, and the approval gate. Only classes with an existing deterministic verifier can be scheduled.
+- `loop.py`: round 1 observes passively. Each later round runs only the scheduled classes, through the normal pipeline and its own gates. The planner does not repeat a class without new evidence. A sensitive class stops the loop and is recorded as pending. The loop is bounded by `max_rounds`.
+- `memory.py`: SQLite research memory (assessments, rounds, hypotheses, decisions, approvals). It reopens and returns the history.
+
+**Demonstrated (live, loopback):**
+
+| Target | Round 1 scheduled | Result |
+|---|---|---|
+| High lab, unpatched | path_traversal, configuration, authentication_bypass, xss, sqli, cors | traversal, `/.git/HEAD`, and identity bypass verified; hypotheses `CONFIRMED_BY_SCANNER` |
+| High lab, patched | same | same hypotheses `REFUTED_IN_TESTED_SCOPE`; no verified findings |
+| Medium lab, unpatched | configuration, authentication_bypass, xss, sqli, cors | path_traversal skipped: no file-like parameter observed; no verified findings |
+
+The high and medium labs get different schedules because their observed evidence differs. The high lab gets path-traversal and file checks because it has a file-like parameter. The medium lab gets fewer checks because it has no such parameter.
+
+**Limits to read with the table:**
+
+- Resolution is class-level. A hypothesis for one endpoint is marked by the scanner's status for its whole class, so it is an approximation.
+- The agent runs at most two verifying rounds in the tests. A third round runs only when new evidence adds a class.
+- The agent is not exposed through the CLI or the dashboard yet. It is a Python API: `vulnforge.agent.loop.run_assessment`.
+- The approval gate is tested with a synthetic sensitive class. No real sensitive verifier exists yet, so no real operation is currently gated.
+- AI or LLM-driven reasoning is not implemented. Adding a provider would require a new interface and its own tests.
+- `check_classes` narrowing is a new optional field on `ScanConfig`. Its behavior is unchanged when it is unset (the regression suite passed before and after).
+
+## 14. Test totals and state
+
+- Baseline on `main`: 199. After Batch 8: **372 passed, 0 failed**. New tests since the baseline: 173.
+- New test files in this stage: `test_auth_session_checks.py` (13), `test_endpoint_correlation.py` (5), `test_dashboard_guard.py` (6), `test_scanner_resilience.py` (8), `test_agent_assessment.py` (18).
+- Registry: `authentication_bypass` moved from MANUAL to PARTIALLY_IMPLEMENTED. PARTIALLY_IMPLEMENTED count is 8. Confirmable set is {bola, open_redirect, path_traversal, configuration, authentication_bypass}. `docs/COVERAGE_MATRIX.md` is regenerated, and `/home/user/COVERAGE_MATRIX.md` matches it.
+
+## 15. Commits on `phase2-foundation` (not merged, not pushed)
+
+`e01178b` reflected input (batch 4 part 1) · `7016840` path traversal and exposed files (batch 4) · `73d0091` canary audit · `edfa469` plugin API docs · `3bec08e` auth identity probe (batch 5) · `2eabe35` endpoint correlation (batch 6) · `be85332` dashboard hardening and scanner resilience (batch 7) · `2923a7d` central class selection (batch 8 prep) · `b22cf49` assessment agent (batch 8).
