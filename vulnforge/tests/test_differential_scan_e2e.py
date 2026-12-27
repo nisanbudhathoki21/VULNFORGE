@@ -24,11 +24,17 @@ TYPE = "json-type-confusion"
 SECRET_HEADER_VALUE = "lab-token"
 
 
-def _spec(port, *, samples=None, field="id", baseline=7):
+def _spec(port, *, samples=None, field="id", baseline=7, repeat=False):
     spec = {"url": f"http://127.0.0.1:{port}/api/item", "method": "POST", "field": field, "baseline": baseline,
             "content_type": "application/json"}
+    if repeat:
+        spec["repeat_state_changing"] = True   # operator authorizes repeated POSTs (needed for REPRODUCIBLE)
     if samples is not None:
         spec["stability_samples"] = samples
+        if samples > 1:
+            # Repeated POSTs are state-changing repeats: the operator authorizes them explicitly. The refusal without
+            # this authorization is tested separately (test_repeats_without_authorization_are_refused_before_any_post).
+            spec["repeat_state_changing"] = True
     return spec
 
 
@@ -213,7 +219,7 @@ def test_auth_dependent_endpoint_without_the_header_is_inconclusive(lab):
 
 def test_auth_dependent_endpoint_with_the_header_is_reproducible(lab):
     port = lab("auth-gated")
-    ctx = _scan(port, auth_data={"json_tests": [_spec(port)]},
+    ctx = _scan(port, auth_data={"json_tests": [_spec(port, repeat=True)]},
                 extra_headers={"X-Lab-Auth": SECRET_HEADER_VALUE}).context
     t = _one(ctx)
     assert t["result"] == "REPRODUCIBLE" and len(_findings(ctx)) == 1
@@ -241,7 +247,14 @@ def test_request_budget_is_checked_with_the_sample_count(lab):
     from vulnforge.engine.json_type_confusion import _cost
     from vulnforge.engine.json_type_confusion import execute_json_type_confusion_tests
     import asyncio
-    assert _cost(4) == 12 and _cost(1) == 6
+    from types import SimpleNamespace as NS
+    def c(**kw):
+        base = dict(stability_samples=1, timing_samples=0, repeat_state_changing=False)
+        return NS(**{**base, **kw})
+    assert _cost(c()) == 4                                       # 2 shared + 1 probe per payload (2 payloads)
+    assert _cost(c(stability_samples=4)) == 10                   # refused without repeat authorization in practice
+    assert _cost(c(stability_samples=4, repeat_state_changing=True)) == 12   # 8 shared + 2 probes + 2 repeats
+    assert _cost(c(timing_samples=5, repeat_state_changing=True)) == 22      # 10 shared + 2*(5 probes + 1 repeat)
     sent = []
     auth = AuthorizationContext(allowed_hosts=["127.0.0.1"], allowed_ports=[1], allowed_methods=["POST"],
                                 profile_name="lab", allow_private=True, confirmed=True)
@@ -249,7 +262,8 @@ def test_request_budget_is_checked_with_the_sample_count(lab):
         stopped=False, tests=[], test_plan=[], findings=[], authorization=auth,
         config=SimpleNamespace(profile_name="lab", active_requested=True, test_profile="high", check_classes=None,
                                auth_data={"json_tests": [{"url": "http://127.0.0.1:1/api/item", "method": "POST",
-                                                          "field": "id", "baseline": 7, "stability_samples": 4}]}),
+                                                          "field": "id", "baseline": 7, "stability_samples": 4,
+                                                          "repeat_state_changing": True}]}),
         requester=SimpleNamespace(budget=SimpleNamespace(max_requests=20, sent=20 - 11),
                                   exchanges=[], send=lambda *a, **k: sent.append(a)),
         parameters={}, emit=lambda *a, **k: None)
@@ -257,6 +271,18 @@ def test_request_budget_is_checked_with_the_sample_count(lab):
     t = [x for x in ctx.tests if x.get("type") == TYPE][0]
     assert t["status"] == "NOT_RUN" and "request budget: 12 needed, 11 remaining" in t["reason"]
     assert sent == []
+
+
+def test_repeats_without_authorization_are_refused_before_any_post(lab):
+    """Repeated samples of a POST need repeat_state_changing. Without it the candidate is refused with zero POSTs."""
+    port = lab("vulnerable")
+    spec = _spec(port, samples=3)
+    spec.pop("repeat_state_changing", None)
+    ctx = _scan(port, auth_data={"json_tests": [spec]}).context
+    refused = [t for t in ctx.tests if t.get("type") == "json-type-confusion" and "repeat_state_changing" in (t.get("reason") or "")]
+    assert len(refused) == 1 and refused[0]["status"] == "NOT_RUN"
+    assert "above 1 repeat a state-changing request" in refused[0]["reason"]
+    assert _posts(ctx) == [] and _findings(ctx) == []
 
 
 def test_scan_budget_too_small_for_the_sample_count_skips_before_any_probe(lab):

@@ -9,7 +9,6 @@ import os
 import socket
 import subprocess
 import sys
-import threading
 import time
 import urllib.request
 from pathlib import Path
@@ -20,6 +19,9 @@ from labs.research_fixture import create_research_server
 
 REPO = Path(__file__).resolve().parents[2]
 SHOTS = Path(os.environ.get("VULNFORGE_UI_SHOTS", "/tmp/vulnforge-ui-shots"))
+# Session values the scanner sends. They must never appear in the rendered page, the page HTML, or any API response.
+DASH_SECRET = "DASH-BEARER-5e1f0c-do-not-render"
+DASH_SESSION = "DASH-SESSION-a7d3-do-not-render"
 
 
 def _free_port():
@@ -69,12 +71,18 @@ def dashboard(tmp_path_factory):
         auth = work / "auth.json"
         auth.write_text(json.dumps({"json_tests": [{"url": f"http://127.0.0.1:{lab_port}/api/item", "method": "POST",
                                                     "field": "id", "baseline": 7, "content_type": "application/json",
-                                                    "stability_samples": 3}]}))
+                                                    "stability_samples": 3, "repeat_state_changing": True}],
+                                    "headers": {"Authorization": f"Bearer {DASH_SECRET}",
+                                                "Cookie": f"session={DASH_SESSION}"}}))
         db = work / "ui.db"
+        ring = work / "keyring" / "evidence_keyring.json"
+        from vulnforge.research import keyring as K
+        K.init(str(ring))                     # module-scoped fixture: its own keyring, passed explicitly to the scan
         env = {**os.environ, "PYTHONPATH": str(REPO)}
         scan = subprocess.run(
             [sys.executable, "-m", "vulnforge", "scan", f"http://127.0.0.1:{lab_port}/", "--lab", "--yes",
-             "--scope", str(scope), "--auth", str(auth), "--db", str(db), "--out", str(work / "out"), "--json"],
+             "--scope", str(scope), "--auth", str(auth), "--db", str(db), "--out", str(work / "out"), "--json",
+             "--keyring", str(ring)],
             cwd=REPO, env=env, capture_output=True, text=True, timeout=600)
         assert scan.returncode == 0, scan.stderr[-2000:]
         port = _free_port()
@@ -129,7 +137,7 @@ def test_research_view_renders_a_json_test_with_stability_and_comparisons(browse
     text = panel.inner_text()
     SHOTS.mkdir(parents=True, exist_ok=True)
     panel.screenshot(path=str(SHOTS / "research-structured-test.png"))
-    page.screenshot(path=str(SHOTS / "research-view-full.png"), full_page=False)
+    page.screenshot(path=str(SHOTS / "research-view-full.png"), full_page=True)
     for needle in ["Test ·", "Baseline verdict", "DYNAMIC_FIELDS", "Baseline confidence", "MODERATE",
                    "Control verdict", "Probe against control", "STATUS_CHANGED", "Pairwise comparison",
                    "Timing", "Descriptive only", "Evidence references", "Exchange identifiers",
@@ -164,3 +172,35 @@ def test_differential_record_is_rendered_as_typed_differences(browser_page, dash
     assert "Differential ·" in text and "Typed differences" in text
     assert "Descriptive comparison" in text
     panel.screenshot(path=str(SHOTS / "research-structured-differential.png"))
+
+
+def test_session_secrets_never_appear_in_rendered_text_html_or_api_responses(browser_page, dashboard):
+    """Rendered text, the DOM and every object type the Research view can request are searched for the scanner's
+    session secrets. (Screenshot pixels are not text-searched; the rendered text they show is what is checked.)"""
+    page = browser_page
+    _open_research(page, dashboard["url"])
+    kinds = page.eval_on_selector_all("#research-kind-select option", "els => els.map(e => e.value)")
+    assert "tests" in kinds and "differentials" in kinds
+    for kind in kinds:      # wait for each kind's own load (a kind may have zero records)
+        page.select_option("#research-kind-select", kind)
+        page.wait_for_function(
+            "k => document.getElementById('research-summary').textContent.includes('stored ' + k + ' record')",
+            arg=kind, timeout=30000)
+    body = page.inner_text("body")
+    html = page.content()
+    for secret in (DASH_SECRET, DASH_SESSION):
+        assert secret not in body, "secret rendered as visible text"
+        assert secret not in html, "secret present in the page HTML"
+
+    scans = json.loads(urllib.request.urlopen(dashboard["url"] + "api/vf/scans", timeout=10).read())
+    assert scans
+    checked = 0
+    for scan in scans:
+        for kind in kinds:
+            url = f"{dashboard['url']}api/vf/scans/{scan['scan_id']}/objects/{kind}?limit=500"
+            raw = urllib.request.urlopen(url, timeout=10).read().decode("utf-8", "replace")
+            checked += 1
+            for secret in (DASH_SECRET, DASH_SESSION):
+                assert secret not in raw, f"secret present in API response for {kind}"
+    assert checked >= len(kinds)
+

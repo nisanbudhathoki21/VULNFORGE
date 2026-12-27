@@ -17,7 +17,9 @@ Requests go through the scan's scoped Requester, so scope, rate, budget, and sto
 are not stored. Findings are created only for POTENTIAL (status CANDIDATE) and REPRODUCIBLE (status LIKELY).
 
 Per candidate, the baseline and same-type control are sent once and shared by every payload. Requests per candidate:
-2 * stability_samples + 2 * payloads (probe and repeat). The default of one sample gives 6 requests for two payloads.
+the sampling plan: 2 * n shared (baseline and control, n = max(stability_samples, timing_samples)) plus, per payload,
+max(probe_samples, timing_samples) probes and one repeat only when the entry sets repeat_state_changing. The default
+(one sample, no timing, no repeat) gives 4 requests for two payloads. Each reserved count is the worst case.
 Differential blocks and stability labels are descriptive. Layers are listed in research/layers.py.
 """
 from __future__ import annotations
@@ -34,7 +36,6 @@ CLASS_ID = "improper_input_validation"
 TEST_TYPE = "json-type-confusion"
 GATE = "json_type_confusion"
 MAX_CANDIDATES = 3
-REQUEST_COST_PER_PAYLOAD = 2          # probe and repeat probe (baseline and control are shared per candidate)
 RESULT_POTENTIAL = "POTENTIAL"
 RESULT_REPRODUCIBLE = "REPRODUCIBLE"
 RESULT_NOT_REPRODUCED = "NOT_REPRODUCED"
@@ -46,8 +47,11 @@ def _payloads():
     return list(FAMILIES["json-type-confusion"])
 
 
-def _cost(samples: int) -> int:
-    return 2 * int(samples) + REQUEST_COST_PER_PAYLOAD * len(_payloads())
+def _cost(cand) -> int:
+    """Worst-case requests for one candidate (the budget reservation). Derived from the same plan the runner uses."""
+    from ..research.json_candidates import sampling_plan
+    return sampling_plan(cand.stability_samples, getattr(cand, "timing_samples", 0), len(_payloads()),
+                         bool(getattr(cand, "repeat_state_changing", False)))["max_requests"]
 
 
 def _candidate_result(runs: List[Dict[str, Any]]) -> str:
@@ -155,7 +159,7 @@ async def execute_json_type_confusion_tests(ctx) -> None:
                   f"The `{profile.name}` safety mode does not allow the `{GATE}` check.")
         for cand in candidates:
             plan = PlannedTest("test-" + uuid.uuid4().hex[:12], "", TEST_TYPE, cand.request_url, cand.method,
-                               _cost(cand.stability_samples), "STATE_CHANGING_EXPLICIT_CONSENT", True,
+                               _cost(cand), "STATE_CHANGING_EXPLICIT_CONSENT", True,
                                "BLOCKED", methodology=build_test_methodology(TEST_TYPE, cand.request_url))
             ctx.test_plan.append(plan)
             ctx.tests.append({**_skip_record({"state": "NOT_TESTED", "endpoint": cand.request_url,
@@ -179,7 +183,7 @@ async def execute_json_type_confusion_tests(ctx) -> None:
             ctx.tests.append(_skip_record({**base, "state": "NOT_TESTED",
                                            "reason": f"outside the authorized scope: {why}"}))
             continue
-        cost = _cost(cand.stability_samples)
+        cost = _cost(cand)
         budget = ctx.requester.budget
         remaining = budget.max_requests - budget.sent
         if remaining < cost:
@@ -197,35 +201,54 @@ async def execute_json_type_confusion_tests(ctx) -> None:
             "methodology_id": planned.methodology.get("methodology_id", ""), "started_at": time.time(),
             "observations": [], "payload_runs": [], "impact_proven": False, "verification": "NOT_VERIFIED",
             "budget_limit": cost, "sent": 0, "stability_samples": cand.stability_samples,
+            "timing_samples": getattr(cand, "timing_samples", 0),
+            "repeat_state_changing": bool(getattr(cand, "repeat_state_changing", False)),
         }
         try:
             await R.run_json_candidate(send, cand.request_url, cand.field, cand.baseline, payloads, record,
-                                       samples=cand.stability_samples, repeat=True)
+                                       samples=cand.stability_samples,
+                                       timing_samples=getattr(cand, "timing_samples", 0),
+                                       repeat_authorized=bool(getattr(cand, "repeat_state_changing", False)))
             runs = record["payload_runs"]
-            result = _candidate_result(runs)
+            # FAILED: every request for this candidate failed at transport level (no response was obtained).
+            # That is an execution failure, not an inconclusive result and never a success.
+            transport_obs = (list(record.get("baseline_samples") or []) + list(record.get("control_samples") or [])
+                             + [o for run in runs for o in run.get("observations", [])])
+            if transport_obs and all(o.get("error") for o in transport_obs):
+                result = RESULT_INCONCLUSIVE
+                record["reason"] = "Every request for this candidate failed at transport level; no response was obtained."
+                record["status"] = "FAILED"
+            else:
+                result = _candidate_result(runs)
+                record["status"] = "INCOMPLETE" if result == RESULT_INCONCLUSIVE else "EXECUTED"
             record["result"] = result
             record["reproduction_status"] = result
-            record["status"] = "INCOMPLETE" if result == RESULT_INCONCLUSIVE else "EXECUTED"
             record["result_state"] = _state_for(result)
             blocked = [r for r in runs if r.get("reason")]
-            record["reason"] = {
-                RESULT_REPRODUCIBLE: "The unhandled-input response repeated within this run. Not confirmed: a 5xx alone does not prove a vulnerability.",
-                RESULT_POTENTIAL: "One unhandled-input response (5xx) to a same-type control that succeeded. It did not repeat within this run. Not confirmed.",
-                RESULT_NOT_REPRODUCED: "The probes were handled (no 5xx). This is not proof that the field is safe.",
-                RESULT_INCONCLUSIVE: (blocked[0]["reason"] if blocked else
-                                      "Errors, a failed baseline or control, or an unstable response prevented a conclusion."),
-            }[result]
+            if record["status"] != "FAILED":
+                record["reason"] = {
+                    RESULT_REPRODUCIBLE: "The unhandled-input response repeated within this run. Not confirmed: a 5xx alone does not prove a vulnerability.",
+                    RESULT_POTENTIAL: "One unhandled-input response (5xx) to a same-type control that succeeded. It did not repeat within this run. Not confirmed.",
+                    RESULT_NOT_REPRODUCED: "The probes were handled (no 5xx). This is not proof that the field is safe.",
+                    RESULT_INCONCLUSIVE: (blocked[0]["reason"] if blocked else
+                                          "Errors, a failed baseline or control, or an unstable response prevented a conclusion."),
+                }[result]
             planned.status = record["status"]
         except (ScanAborted, asyncio.CancelledError):
+            # INTERRUPTED: the operator stop or scan limit cut this candidate short. Partial observations are kept.
+            record["status"] = "INTERRUPTED"
+            record["result_state"] = "INCONCLUSIVE"
             record["reason"] = "Stopped by the scan controls before completion."
             record["finished_at"] = time.time()
-            planned.status = "INCOMPLETE"
+            planned.status = "INTERRUPTED"
             _finalise(record)
             ctx.tests.append(record)
             raise
-        except Exception as exc:  # isolated per candidate, and recorded as INCONCLUSIVE, never as a result
+        except Exception as exc:  # isolated per candidate; FAILED, never a result
+            record["status"] = "FAILED"
+            record["result_state"] = "INCONCLUSIVE"
             record["reason"] = f"{type(exc).__name__}: check did not complete"
-            planned.status = "INCOMPLETE"
+            planned.status = "FAILED"
         _finalise(record)
         record["finished_at"] = time.time()
         ctx.tests.append(record)

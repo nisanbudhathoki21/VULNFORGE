@@ -32,7 +32,7 @@ def test_result_status(record: Dict[str, Any]) -> str:
         return "UNSUPPORTED"
     if status in {"INFORMATIONAL", "HARDENING"}:
         return "INFORMATIONAL"
-    if status in {"INCOMPLETE", "UNTESTABLE", "ERROR", "FAILED"}:
+    if status in {"INCOMPLETE", "UNTESTABLE", "ERROR", "FAILED", "INTERRUPTED"}:
         return "UNTESTABLE"
     if status in {"NOT_RUN", "BLOCKED", "SKIPPED", "NOT_SELECTED"}:
         return "SKIPPED"

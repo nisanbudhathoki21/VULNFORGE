@@ -48,6 +48,15 @@ def normalize_target(raw: str):
 def build_parser():
     p=argparse.ArgumentParser(prog="vulnforge", description="Evidence-led web security assessment engine", epilog="Stored scans: vulnforge <SCAN-ID> --dashboard | --database | --report [--format html|pdf|json|md]")
     sub=p.add_subparsers(dest="command")
+    kp=sub.add_parser("keyring", help="Evidence keyring: create, inspect, rotate, and verify sealed scan records")
+    kfile=argparse.ArgumentParser(add_help=False)
+    kfile.add_argument("--keyring", dest="keyring_file", default=None, help="Keyring file (default: VULNFORGE_KEYRING or the per-user config location)")
+    ksub=kp.add_subparsers(dest="keyring_action",required=True)
+    ksub.add_parser("init",parents=[kfile],help="Create the first key. Refuses to overwrite an existing keyring.")
+    ksub.add_parser("status",parents=[kfile],help="Show key ids and dates (never key material)")
+    ksub.add_parser("rotate",parents=[kfile],help="Add a new active key; previous keys are kept so old records still verify")
+    kv=ksub.add_parser("verify",parents=[kfile],help="Verify sealed test records in a scan database (read-only)")
+    kv.add_argument("--db",default=DEFAULT_DB); kv.add_argument("--scan-id",default=None)
     s=sub.add_parser("scan", help="Run a scoped assessment; Full implemented portfolio is the default after authorization confirmation")
     s.add_argument("target", nargs="?", help="Target hostname or HTTP(S) URL; use `url <target>` as a compatibility form")
     s.add_argument("target_extra", nargs="?", help=argparse.SUPPRESS)
@@ -58,6 +67,8 @@ def build_parser():
     s.add_argument("--timeout", type=float, default=10.0)
     s.add_argument("--scope", nargs="*", default=[], help="Host rules or one scope file: JSON/YAML policy, or .txt/.ips IP/CIDR allowlist (never a batch scan list)")
     s.add_argument("--auth", help="Optional JSON/YAML auth headers and explicit identity-test configuration")
+    s.add_argument("--keyring", dest="keyring_file", default=None, help="Evidence keyring file used to seal stored test records (default: VULNFORGE_KEYRING or per-user config)")
+    s.add_argument("--unsealed", action="store_true", help="Store test records without an integrity seal. They are reported as UNSEALED_LEGACY, never VERIFIED.")
     s.add_argument("--login", help="Optional JSON/YAML login-flow config: POST credentials once before scanning, reuse the resulting session for every request")
     from .engine.vulnerability_registry import PROFILE_NAMES as VULN_PROFILE_NAMES
     s.add_argument("--profile", default="standard", choices=sorted(set(PROFILES)|set(VULN_PROFILE_NAMES)),
@@ -498,6 +509,38 @@ def _summary(result, files, report_path=None, *, detailed=False, quiet=False):
     print(f"  Scan ID: {c.scan_id}")
     print("═"*66)
 
+def cmd_keyring(args):
+    """Explicit keyring operations. Exit codes: 0 ok, 2 usage, 3 integrity failure, 4 keyring unavailable."""
+    from .research import keyring as K
+    from .research import evidence_policy as P
+    action=args.keyring_action
+    try:
+        if action=="init":
+            doc=K.init(args.keyring_file)
+            print(f"Created evidence keyring at {K.keyring_path(args.keyring_file)} (active key {doc['active']}). Back this file up; it is needed to verify old records.")
+            return P.EXIT_OK
+        if action=="status":
+            st=K.status(args.keyring_file)
+            print(json.dumps(st,indent=2))
+            return P.EXIT_OK
+        if action=="rotate":
+            kid=K.rotate(args.keyring_file)
+            print(f"Rotated. New active key {kid}. Earlier keys are retained for verification.")
+            return P.EXIT_OK
+        if action=="verify":
+            doc=K.load(args.keyring_file)
+            report=P.verify_database(args.db,doc,args.scan_id)
+            for row in report["results"]:
+                print(f"{row['status']:<14} {row['test_id']}  key={row.get('kid') or '-'}  {row['note']}")
+            counts=", ".join(f"{k}={v}" for k,v in sorted(report["counts"].items())) or "no records"
+            print(f"Checked {report['records']} record(s) against keyring key {report['active_key']}: {counts}")
+            return report["exit_code"]
+    except K.ConfigError as exc:
+        print(f"Keyring unavailable: {exc}",file=sys.stderr)
+        return P.EXIT_KEYRING_UNAVAILABLE
+    raise ValueError(f"unknown keyring action {action}")
+
+
 def cmd_scan(args):
     # Fall back to env vars for local credential/scope file paths so a real
     # target's auth file path (and anything in it) never has to be typed on
@@ -521,6 +564,18 @@ def cmd_scan(args):
         raw=args.target or args.url
     if not raw: raise ValueError("Provide a target: vulnforge scan <target>")
     original,target=normalize_target(raw)
+    # Evidence keyring: checked BEFORE any request. A missing, corrupt or inaccessible keyring stops the scan here,
+    # unless --unsealed is given explicitly. Nothing is generated silently.
+    from .research import evidence_policy as _EP
+    from .research import differential as _DIFF
+    evidence_doc=None
+    if not args.unsealed:
+        try:
+            evidence_doc=_EP.open_for_scan(args.keyring_file)
+        except Exception as exc:
+            print(f"Scan not started: {exc}",file=sys.stderr)
+            return _EP.EXIT_KEYRING_UNAVAILABLE
+        _DIFF.use_keyring(evidence_doc)
     p=urlsplit(target); host=p.hostname
     loopback=False
     try: loopback=ipaddress.ip_address(host).is_loopback
@@ -638,12 +693,13 @@ def cmd_scan(args):
         raise
     finally: signal.signal(signal.SIGINT,old)
     ctx=result.context
+    sealer=_EP.make_sealer(evidence_doc) if evidence_doc is not None else None
     if live_ui: live_ui.finish(ctx)
     # Persist an interruption-safe checkpoint before report rendering.
     if not args.quiet and not args.json_output and args.verbose:
         print("\nPERSISTENCE & REPORTING")
     _set_phase(ctx,"phase-15","RUNNING","Persisting redacted scan state and rendering structured reports.")
-    store.save_scan(result)
+    store.save_scan(result,sealer=sealer)
     if not args.quiet and not args.json_output and args.verbose:
         print("[✓] Redacted scan state and evidence references checkpointed to SQLite")
     outdir=Path(args.out or f"reports/{ctx.scan_id}"); outdir.mkdir(parents=True,exist_ok=True)
@@ -659,8 +715,8 @@ def cmd_scan(args):
     # Regenerate so every artifact includes the final phase state, then persist it.
     files={"html":write_html_report(result,paths["html"]),"pdf":write_pdf_report(result,paths["pdf"]),
            "json":write_json_report(result,paths["json"]),"md":write_markdown_report(result,paths["md"])}
-    store.save_scan(result)
-    final_status=("stopped" if result.aborted else ("partial" if ctx.stop_reason else "completed"))
+    store.save_scan(result,sealer=sealer)
+    final_status=("aborted" if result.aborted else ("partial" if ctx.stop_reason else "completed"))   # same vocabulary as the stored scan row
     store.record_event(ctx.scan_id,{"kind":"report-generated","message":"Structured reports generated from the stored scan result.",
         "timestamp":time.time(),"data":{"formats":["html","pdf","json","md"]}})
     store.record_event(ctx.scan_id,{"kind":"scan-complete","message":f"Scan {final_status}.",
@@ -883,7 +939,7 @@ def cmd_evidence(identifier,store):
     print("Finding ID not found. Finding IDs and scan IDs are distinct."); return 2
 
 
-_BUILTIN_COMMANDS={"scan","tools","status","lab","dashboard","scans","results","report","capture","evidence","resume","findings","history","request","response","diff","plugins"}
+_BUILTIN_COMMANDS={"scan","tools","status","lab","dashboard","scans","results","report","capture","evidence","resume","findings","history","request","response","diff","plugins","keyring"}
 
 
 def _scan_id_shortcut_parser():
@@ -1010,6 +1066,7 @@ def main(argv=None):
             shortcut=_scan_id_shortcut_parser().parse_args(raw_argv)
             return cmd_scan_id(shortcut,Store(shortcut.db))
         args=build_parser().parse_args(raw_argv)
+        if args.command=="keyring": return cmd_keyring(args)
         if args.command=="scan": return cmd_scan(args)
         if args.command=="tools": return cmd_tools()
         if args.command=="lab": return cmd_lab(args)

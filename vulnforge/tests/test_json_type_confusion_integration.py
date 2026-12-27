@@ -29,7 +29,8 @@ from vulnforge.research.json_candidates import Candidate, discover
 
 REPO = Path(__file__).resolve().parents[2]
 TEST_TYPE = "json-type-confusion"
-COST_PER_CANDIDATE = 6   # baseline and control sent once per candidate (shared), then 2 payloads x (probe, repeat)
+COST_PER_CANDIDATE = 4   # default plan: baseline and control once (shared), then one probe per payload (2 payloads); no repeat without authorization
+COST_PER_CANDIDATE_AUTHORIZED = 6   # the same candidate with repeat_state_changing: each 5xx payload adds one repeat
 
 
 def _closed_port() -> int:
@@ -38,9 +39,14 @@ def _closed_port() -> int:
         return s.getsockname()[1]
 
 
-def _spec(port, *, field="id", baseline=7, method="POST", content_type="application/json", path="/api/item"):
-    return {"url": f"http://127.0.0.1:{port}{path}", "method": method, "field": field,
+def _spec(port, *, field="id", baseline=7, method="POST", content_type="application/json", path="/api/item",
+          repeat=False):
+    """repeat=True is the operator's explicit authorization to re-send the state-changing POST (needed for REPRODUCIBLE)."""
+    spec = {"url": f"http://127.0.0.1:{port}{path}", "method": method, "field": field,
             "baseline": baseline, "content_type": content_type}
+    if repeat:
+        spec["repeat_state_changing"] = True
+    return spec
 
 
 def _scan(port, *, auth_data, mode_path="/", test_profile="high", profile_name="lab", active=True,
@@ -106,7 +112,7 @@ def _assert_never_confirmed(ctx):
 # ----------------------------------------------------------------- end-to-end: result states
 def test_vulnerable_fixture_is_reproducible_through_run_scan(lab):
     port = lab("vulnerable")
-    result = _scan(port, auth_data={"json_tests": [_spec(port)]})
+    result = _scan(port, auth_data={"json_tests": [_spec(port, repeat=True)]})
     ctx = result.context
     tests = _json_tests(ctx)
     assert len(tests) == 1
@@ -122,7 +128,7 @@ def test_vulnerable_fixture_is_reproducible_through_run_scan(lab):
         assert d["probe_vs_control"]["status"] == {"baseline": 200, "other": 500, "equal": False}
         assert d["probe_vs_control"]["normalized_body_equal"] is False
     # The scan's own exchange log proves the engine ran: baseline and control once (shared), then 2 payloads x (probe, repeat).
-    assert len(_json_posts(ctx)) == COST_PER_CANDIDATE
+    assert len(_json_posts(ctx)) == COST_PER_CANDIDATE_AUTHORIZED
     assert [e.status for e in _json_posts(ctx)] == [200, 200, 500, 500, 500, 500]
     findings = _json_findings(ctx)
     assert len(findings) == 1
@@ -171,7 +177,7 @@ def test_single_non_repeating_5xx_is_potential_candidate_not_reproducible(lab):
 # ----------------------------------------------------------------- store and dashboard interfaces
 def test_finding_is_stored_and_served_by_the_dashboard_route(lab, tmp_path, monkeypatch):
     port = lab("vulnerable")
-    result = _scan(port, auth_data={"json_tests": [_spec(port)]})
+    result = _scan(port, auth_data={"json_tests": [_spec(port, repeat=True)]})
     db = str(tmp_path / "scans.db")
     store = Store(db)
     store.save_scan(result)
@@ -193,7 +199,7 @@ def test_normal_cli_scan_invokes_the_json_check(lab, tmp_path):
     scope = tmp_path / "scope.json"
     scope.write_text(json.dumps({"allowed_hosts": ["127.0.0.1"], "allowed_methods": ["GET", "HEAD", "OPTIONS", "POST"]}))
     auth = tmp_path / "auth.json"
-    auth.write_text(json.dumps({"json_tests": [_spec(port)]}))
+    auth.write_text(json.dumps({"json_tests": [_spec(port, repeat=True)]}))
     out = subprocess.run(
         [sys.executable, "-m", "vulnforge", "scan", f"http://127.0.0.1:{port}/", "--lab", "--yes",
          "--scope", str(scope), "--auth", str(auth), "--db", str(tmp_path / "cli.db"),
@@ -262,12 +268,15 @@ def test_missing_profile_gate_blocks_the_methodology(lab, monkeypatch):
     assert _row(ctx)["status"] == "BLOCKED"
 
 
-def test_requester_failure_is_inconclusive_not_success(lab):
+def test_requester_failure_is_failed_not_success(lab):
+    """Every request fails at transport level (nothing listens). Contract: status FAILED (the check could not be
+    executed), result_state INCONCLUSIVE, and no finding. Earlier this asserted INCOMPLETE; that conflated a failed
+    execution with a response that could not support a conclusion. INCOMPLETE is kept for the latter (always-5xx)."""
     port = lab("vulnerable")
     dead = _closed_port()
     ctx = _scan(port, auth_data={"json_tests": [_spec(dead)]}, extra_ports=(dead,)).context
     t = _record_for(ctx, f":{dead}/")
-    assert t["status"] == "INCOMPLETE" and t["result_state"] == "INCONCLUSIVE"
+    assert t["status"] == "FAILED" and t["result_state"] == "INCONCLUSIVE"
     assert _json_findings(ctx) == []
 
 
