@@ -20,6 +20,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlsplit, urlunsplit
 
 from .corpus import is_numeric_sample
+from .stability import ConfigError, validate_samples
 
 STATE_CHANGING_JSON_METHODS = frozenset({"POST", "PUT", "PATCH"})
 MAX_BODY_PARSE_BYTES = 65536
@@ -36,6 +37,7 @@ class Candidate:
     baseline_source: str    # "explicit-spec" | "observed-form-example" | "observed-request-body"
     source: str             # "explicit-spec" | "html-form" | "recorded-request"
     consent: bool
+    stability_samples: int = 1   # identical baseline and control samples; > 1 repeats state-changing requests (explicit opt-in)
 
     @property
     def key(self) -> Tuple[str, str, str]:
@@ -90,9 +92,15 @@ def parse_explicit_specs(auth_data: Dict[str, Any]) -> Tuple[List[Dict[str, Any]
         elif not _json_number(baseline):
             reason = f"{label}: baseline must be a JSON number; a non-numeric baseline is not tested"
         else:
-            accepted.append({"request_url": _strip(url), "method": method, "field": field.strip(),
-                             "baseline": _literal(baseline)})
-            continue
+            raw_samples = item.get("stability_samples", 1)
+            try:
+                samples = validate_samples(raw_samples)
+            except ConfigError as exc:
+                reason = f"{label}: {exc}"
+            else:
+                accepted.append({"request_url": _strip(url), "method": method, "field": field.strip(),
+                                 "baseline": _literal(baseline), "stability_samples": samples})
+                continue
         rejected.append({"source": "explicit-spec", "endpoint": _strip(url) if parts.hostname else url,
                          "parameter": str(field or ""), "method": method, "reason": reason, "state": NOT_TESTED})
     return accepted, rejected
@@ -148,7 +156,7 @@ def discover(ctx) -> Tuple[List[Candidate], List[Dict[str, Any]]]:
 
     for spec in explicit_raw:
         add(Candidate(spec["request_url"], spec["method"], spec["field"], spec["baseline"],
-                      "explicit-spec", "explicit-spec", True))
+                      "explicit-spec", "explicit-spec", True, spec["stability_samples"]))
 
     for param in getattr(ctx, "parameters", {}).values():
         if getattr(param, "location", "") != "json":

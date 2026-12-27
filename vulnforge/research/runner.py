@@ -14,9 +14,9 @@ import uuid
 
 from .differential import compare, fingerprint
 from typing import Any, Callable, Dict, List, Optional, Tuple
-from urllib.parse import parse_qsl, urlsplit, urlunsplit
+from urllib.parse import urlsplit, urlunsplit
 
-from .corpus import FAMILIES, Payload, Variant, generate_variants
+from .corpus import FAMILIES, Payload, generate_variants
 
 Sender = Callable[[str, str, Dict[str, str], Optional[bytes]], Any]   # may return a dict or an awaitable dict
 
@@ -98,19 +98,6 @@ def decide_reflection(control: Dict[str, Any], probes: List[Dict[str, Any]]) -> 
     return RESULT_NOT_REPRODUCED, None
 
 
-def decide_type_confusion(baseline: Dict[str, Any], control: Dict[str, Any], probe: Dict[str, Any]) -> str:
-    """Baseline and same-type control must be 2xx. A probe 5xx is unhandled input. A 4xx or 2xx probe is handled."""
-    if not (_ok(baseline) and baseline["status"] < 300):
-        return RESULT_INCONCLUSIVE
-    if not (_ok(control) and control["status"] < 300):
-        return RESULT_INCONCLUSIVE     # the endpoint is unstable; a probe result would prove nothing
-    if not _ok(probe):
-        return RESULT_INCONCLUSIVE
-    if probe["status"] >= 500:
-        return RESULT_LIKELY_UNHANDLED
-    return RESULT_NOT_REPRODUCED
-
-
 # ---------------------------------------------------------------- execution
 async def _send(send: Sender, method: str, url: str, headers: Dict[str, str], body: Optional[bytes]) -> Dict[str, Any]:
     result = send(method, url, headers, body)
@@ -145,52 +132,130 @@ async def run_reflected_markup(send: Sender, url: str, parameter: str, payload: 
     return record
 
 
-async def run_json_type_confusion(send: Sender, url: str, parameter: str, baseline_value: str, payload: Payload,
-                                  *, control_value: str = "2", budget: int = 4, repeat: bool = False) -> Dict[str, Any]:
-    """Baseline, same-type control, then the type-confusion payload; optionally one repeat of the payload.
+def decide_type_confusion_multi(baselines: List[Dict[str, Any]], controls: List[Dict[str, Any]],
+                                probe: Dict[str, Any]) -> str:
+    """Every baseline and control sample must be a usable 2xx with one shared status. A probe 5xx is unhandled input."""
+    if not baselines or not controls:
+        return RESULT_INCONCLUSIVE
+    for group in (baselines, controls):
+        if not all(_ok(o) and o["status"] < 300 for o in group):
+            return RESULT_INCONCLUSIVE     # the endpoint is unstable or failing; a probe result would prove nothing
+        if len({o["status"] for o in group}) > 1:
+            return RESULT_INCONCLUSIVE
+    if not _ok(probe):
+        return RESULT_INCONCLUSIVE
+    if probe["status"] >= 500:
+        return RESULT_LIKELY_UNHANDLED
+    return RESULT_NOT_REPRODUCED
 
-    The body is a JSON object with one field. Without `repeat`, at most three requests are sent. With `repeat`,
-    a second identical probe is sent only when the first probe was an unhandled-input result:
-      * the repeat is also a 5xx        -> REPRODUCIBLE_UNHANDLED_INPUT
-      * the repeat is a handled status  -> LIKELY_UNHANDLED_INPUT (a single 5xx that did not repeat: POTENTIAL)
-      * the repeat errored              -> INCONCLUSIVE
+
+def decide_type_confusion(baseline: Dict[str, Any], control: Dict[str, Any], probe: Dict[str, Any]) -> str:
+    """Single-sample form of decide_type_confusion_multi (kept for existing callers)."""
+    return decide_type_confusion_multi([baseline], [control], probe)
+
+
+async def run_json_candidate(send: Sender, url: str, parameter: str, baseline_value: str, payloads: List[Payload],
+                             record: Dict[str, Any], *, control_value: str = "2", samples: int = 1,
+                             repeat: bool = True) -> Dict[str, Any]:
+    """One candidate field, shared baseline and control, then one probe per payload (plus an optional repeat).
+
+    Requests per candidate: 2 * samples (baseline and control, shared by all payloads) + 2 per payload (probe and
+    repeat). Baseline and control are sent once for the whole candidate, not once per payload.
+
+    `record` is filled in place, so a caller that catches an exception still has every observation that was made.
+    If the baseline or control is unstable, probes are NOT sent (they would prove nothing) and each payload is
+    recorded as INCONCLUSIVE with the stability label as its reason.
     """
-    record = _record("json-type-confusion", payload, url, parameter)
+    from .stability import assess, collect, observation, validate_samples
+
+    validate_samples(samples)
     headers = {"Content-Type": "application/json", "Accept": "application/json"}
 
     def body(raw_json_value: str) -> bytes:
         return ("{" + json.dumps(parameter) + ": " + raw_json_value + "}").encode("utf-8")
 
-    sent = 0
-    baseline = await _send(send, "POST", url, headers, body(baseline_value)); sent += 1
-    control = await _send(send, "POST", url, headers, body(control_value)); sent += 1
-    probe = await _send(send, "POST", url, headers, body(payload.base_value)); sent += 1
-    b = _observe("baseline", "baseline", baseline, "", ())
-    c = _observe("same-type-control", "control", control, "", ())
-    p = _observe("type-confusion-probe", payload.payload_id, probe, "", ())
-    observations = [b, c, p]
-    result = decide_type_confusion(b, c, p)
-    if repeat and result == RESULT_LIKELY_UNHANDLED:
-        again = await _send(send, "POST", url, headers, body(payload.base_value)); sent += 1
-        r = _observe("type-confusion-probe-repeat", payload.payload_id, again, "", ())
-        observations.append(r)
-        if not _ok(r):
-            result = RESULT_INCONCLUSIVE
-        elif r["status"] >= 500:
-            result = RESULT_REPRODUCIBLE
-        # else: the 5xx did not repeat; the single unhandled-input result stands (POTENTIAL in the scan layer)
-    record["observations"] = observations
-    fb, fc, fp = b["fingerprint"], c["fingerprint"], p["fingerprint"]
-    record["differential"] = {
-        # The control is a same-type request with a different value, so its body is expected to differ from the
-        # baseline. This is recorded for description only; no stability claim is made from it.
-        "baseline_vs_control": compare(fb, fc),
-        "probe_vs_control": compare(fc, fp),
-        "note": "Descriptive only. Differences do not decide the result; the status-code rule does.",
-    }
-    record["budget"] = {"limit": budget, "used": sent, "variants_not_sent": 0}
-    record["result"] = result
-    record["matched_variant"] = payload.payload_id if result in (RESULT_LIKELY_UNHANDLED, RESULT_REPRODUCIBLE) else None
+    baseline_obs: List[Dict[str, Any]] = record.setdefault("baseline_samples", [])
+    control_obs: List[Dict[str, Any]] = record.setdefault("control_samples", [])
+    record.setdefault("observations", [])
+    record.setdefault("payload_runs", [])
+    await collect(send, "POST", url, headers, body(baseline_value), kind="baseline", n=samples, out=baseline_obs)
+    await collect(send, "POST", url, headers, body(control_value), kind="same-type-control", n=samples, out=control_obs)
+    record["stability"] = {"baseline": assess(baseline_obs, requested=samples),
+                           "control": assess(control_obs, requested=samples)}
+    stab_b, stab_c = record["stability"]["baseline"], record["stability"]["control"]
+    usable_b = [o for o in baseline_obs if o.get("fingerprint")]
+    usable_c = [o for o in control_obs if o.get("fingerprint")]
+    # A baseline or control with no usable response, or an unstable one, blocks the probes: they would prove nothing.
+    non_2xx = [o["status"] for o in usable_b + usable_c if not (200 <= o["status"] < 300)]
+    blocked = stab_b["decision_blocked"] or stab_c["decision_blocked"] or not usable_b or not usable_c or bool(non_2xx)
+    dyn = set(stab_b.get("dynamic_paths", []))
+
+    for payload in payloads:
+        run: Dict[str, Any] = {"payload_id": payload.payload_id, "observations": [], "result": None,
+                               "requests": 0, "differential": None}
+        if blocked:
+            if not usable_b or not usable_c:
+                why = "the baseline or control produced no usable response (errors or interruption)"
+            elif stab_b["decision_blocked"] or stab_c["decision_blocked"]:
+                why = f"the baseline or control is unstable ({stab_b['verdict'] if stab_b['decision_blocked'] else stab_c['verdict']})"
+            else:
+                why = f"the baseline or control did not return 2xx (statuses {sorted(set(non_2xx))})"
+            run["result"] = RESULT_INCONCLUSIVE
+            run["reason"] = f"Probe not sent: {why}."
+            record["payload_runs"].append(run)
+            continue
+        probe = await _send(send, "POST", url, headers, body(payload.base_value))
+        p = observation("type-confusion-probe", probe)
+        p["payload_id"] = payload.payload_id
+        run["observations"].append(p)
+        result = decide_type_confusion_multi(usable_b, usable_c, p)
+        if repeat and result == RESULT_LIKELY_UNHANDLED:
+            # The repeat re-sends the same state-changing payload. It exists only to test reproducibility of a 5xx.
+            again = await _send(send, "POST", url, headers, body(payload.base_value))
+            r = observation("type-confusion-probe-repeat", again)
+            r["payload_id"] = payload.payload_id
+            run["observations"].append(r)
+            if not _ok(r):
+                result = RESULT_INCONCLUSIVE
+            elif r["status"] >= 500:
+                result = RESULT_REPRODUCIBLE
+            # else: the 5xx did not repeat; the single unhandled-input result stands (POTENTIAL in the scan layer)
+        run["result"] = result
+        run["requests"] = len(run["observations"])
+        fb, fc, fp = usable_b[0]["fingerprint"], usable_c[0]["fingerprint"], p.get("fingerprint")
+        if fp is None:
+            # The probe produced no usable response. No comparison is made, and no difference is inferred.
+            run["differential"] = None
+            record["payload_runs"].append(run)
+            continue
+        run["differential"] = {
+            # The control is a same-type request with a different value, so its body is expected to differ from the
+            # baseline. The comparison is descriptive; no stability claim is made from it.
+            "baseline_vs_control": compare(fb, fc, dyn),
+            "probe_vs_control": compare(fc, fp, dyn),
+            "probe_vs_baseline": compare(fb, fp, dyn),
+            "dynamic_paths_excluded": sorted(dyn),
+            "note": "Descriptive only. Differences do not decide the result; the status-code rule does.",
+        }
+        record["payload_runs"].append(run)
+    record["sent"] = len(baseline_obs) + len(control_obs) + sum(r["requests"] for r in record["payload_runs"])
+    record["observations"] = list(baseline_obs) + list(control_obs) + [
+        {**o, "payload_id": r.get("payload_id")} for r in record["payload_runs"] for o in r["observations"]]
+    return record
+
+
+async def run_json_type_confusion(send: Sender, url: str, parameter: str, baseline_value: str, payload: Payload,
+                                  *, control_value: str = "2", budget: int = 4, repeat: bool = False) -> Dict[str, Any]:
+    """Single-payload form of run_json_candidate, kept for existing callers. Same sends, same decision rules."""
+    record = _record("json-type-confusion", payload, url, parameter)
+    await run_json_candidate(send, url, parameter, baseline_value, [payload], record,
+                             control_value=control_value, samples=1, repeat=repeat)
+    run = record["payload_runs"][0]
+    record["observations"] = (record["baseline_samples"] + record["control_samples"] + run["observations"])
+    record["differential"] = run["differential"]
+    record["budget"] = {"limit": budget, "used": record["sent"], "variants_not_sent": 0}
+    record["result"] = run["result"]
+    record["matched_variant"] = payload.payload_id if run["result"] in (RESULT_LIKELY_UNHANDLED, RESULT_REPRODUCIBLE) else None
     record["expected_observable"] = payload.expected_observable
     record["finished_at"] = time.time()
     return record
