@@ -18,5 +18,6 @@ def requester_sender(requester, module: str) -> Callable[..., Awaitable[Dict[str
             "content_type": (exchange.response_headers or {}).get("Content-Type", ""),
             "body": exchange.response_body or "",
             "error": exchange.error,
+            "exchange_id": exchange.exchange_id,
         }
     return send

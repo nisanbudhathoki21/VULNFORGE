@@ -31,12 +31,13 @@ _STATE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
 
 def _param_from_entry(name: str, example: str, location: str, endpoint_url: str,
-                      method: str, content_type: str, source: str) -> Parameter:
+                      method: str, content_type: str, source: str, request_url: str = "") -> Parameter:
     classifications = classify_parameter(name, example, location)
     return Parameter(
         name=name, location=location, endpoint_url=endpoint_url, method=method,
         content_type=content_type, example=str(example)[:200],
         type_hint=_type_hint(example), classifications=classifications, source=source,
+        request_url=request_url,
     )
 
 
@@ -137,7 +138,7 @@ class InventoryBuilder:
                 continue
             ep.params.append(_param_from_entry(
                 fld["name"], fld.get("value", ""), location, ep.normalized,
-                ep.method, ctype, "html-form"))
+                ep.method, ctype, "html-form", request_url=ep.url))
         return ep
 
     def from_url_list(self, urls: List[str], source: str) -> List[Endpoint]:

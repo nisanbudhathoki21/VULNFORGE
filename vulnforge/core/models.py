@@ -210,6 +210,9 @@ class Parameter:
     classifications: List[str] = field(default_factory=list)
     source: str = "html"
     confidence: float = 0.7
+    # Concrete URL a request can be sent to. `endpoint_url` is a shape key (path segments and query values
+    # collapsed) and must not be used for requests. Empty when no concrete URL was observed.
+    request_url: str = ""
     def key(self) -> str: return f"{self.method}:{self.endpoint_url}:{self.location}:{self.name}"
     def to_dict(self) -> Dict[str, Any]: return asdict(self)
 

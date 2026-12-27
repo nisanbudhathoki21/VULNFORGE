@@ -5,7 +5,9 @@
 - patched:    /search escapes after normalization. /api/item returns 400 for an unexpected JSON type.
 - always500:  /api/item and /search return 500 for every request (ambiguous endpoint).
 
-Also: /plain ignores the query (not reflected); /echo-json reflects the query into JSON, not HTML.
+Also: "/" is an HTML page with one JSON-encoded form (POST /api/item, numeric field `id`, example value 7).
+flaky-once: the first unexpected-type probe returns 500 and later ones return 400 (a single, non-repeating 5xx).
+/plain ignores the query (not reflected); /echo-json reflects the query into JSON, not HTML.
 """
 import html
 import json
@@ -16,8 +18,9 @@ from urllib.parse import parse_qs, urlsplit
 
 
 def create_research_server(mode: str, port: int = 0):
-    if mode not in {"vulnerable", "patched", "always500"}:
+    if mode not in {"vulnerable", "patched", "always500", "flaky-once"}:
         raise ValueError(mode)
+    probes = {"unexpected": 0}  # flaky-once: counts unexpected-type probes only
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):  # keep test output quiet
@@ -43,6 +46,11 @@ def create_research_server(mode: str, port: int = 0):
                     shown = html.escape(unicodedata.normalize("NFKC", q))
                 return self._send(200, "text/html; charset=utf-8",
                                   f"<html><body><p>Results for {shown}</p></body></html>")
+            if parts.path == "/":
+                page = ('<html><body><a href="/plain">plain</a>'
+                        '<form method="post" action="/api/item" enctype="application/json">'
+                        '<input name="id" value="7"></form></body></html>')
+                return self._send(200, "text/html; charset=utf-8", page)
             if parts.path == "/plain":
                 return self._send(200, "text/html", "<html><body><p>Static page</p></body></html>")
             if parts.path == "/echo-json":
@@ -62,6 +70,11 @@ def create_research_server(mode: str, port: int = 0):
             except (ValueError, AttributeError):
                 return self._send(400, "application/json", '{"error":"bad json"}')
             if isinstance(value, bool) or not isinstance(value, (int, str)):
+                if mode == "flaky-once":
+                    probes["unexpected"] += 1
+                    if probes["unexpected"] == 1:
+                        return self._send(500, "application/json", '{"error":"internal"}')
+                    return self._send(400, "application/json", '{"error":"id must be a number"}')
                 if mode == "patched":
                     return self._send(400, "application/json", '{"error":"id must be a number"}')
                 # vulnerable: unhandled type in the lookup code path

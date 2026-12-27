@@ -8,6 +8,7 @@ Results never exceed LIKELY. Nothing here produces VERIFIED: no browser executio
 from __future__ import annotations
 
 import inspect
+import json
 import time
 import uuid
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -21,6 +22,7 @@ RESULT_LIKELY = "LIKELY"
 RESULT_LIKELY_UNHANDLED = "LIKELY_UNHANDLED_INPUT"
 RESULT_NOT_REPRODUCED = "NOT_REPRODUCED"
 RESULT_INCONCLUSIVE = "INCONCLUSIVE"
+RESULT_REPRODUCIBLE = "REPRODUCIBLE_UNHANDLED_INPUT"
 
 # Raw (unencoded) markup that counts as reflection, per variant id. Empty = the variant cannot yield raw markup.
 _RAW_MARKERS = {
@@ -65,6 +67,7 @@ def _observe(kind: str, variant_id: str, exchange: Dict[str, Any], marker: str, 
     return {
         "kind": kind,
         "variant_id": variant_id,
+        "exchange_id": exchange.get("exchange_id") or "",
         "status": int(exchange.get("status") or 0),
         "error": exchange.get("error"),
         "content_type": str(exchange.get("content_type") or "").lower(),
@@ -138,24 +141,43 @@ async def run_reflected_markup(send: Sender, url: str, parameter: str, payload: 
 
 
 async def run_json_type_confusion(send: Sender, url: str, parameter: str, baseline_value: str, payload: Payload,
-                                  *, control_value: str = "2", budget: int = 4) -> Dict[str, Any]:
-    """Baseline, same-type control, then the type-confusion payload. The body is a JSON object with one field."""
+                                  *, control_value: str = "2", budget: int = 4, repeat: bool = False) -> Dict[str, Any]:
+    """Baseline, same-type control, then the type-confusion payload; optionally one repeat of the payload.
+
+    The body is a JSON object with one field. Without `repeat`, at most three requests are sent. With `repeat`,
+    a second identical probe is sent only when the first probe was an unhandled-input result:
+      * the repeat is also a 5xx        -> REPRODUCIBLE_UNHANDLED_INPUT
+      * the repeat is a handled status  -> LIKELY_UNHANDLED_INPUT (a single 5xx that did not repeat: POTENTIAL)
+      * the repeat errored              -> INCONCLUSIVE
+    """
     record = _record("json-type-confusion", payload, url, parameter)
     headers = {"Content-Type": "application/json", "Accept": "application/json"}
 
     def body(raw_json_value: str) -> bytes:
-        return ('{"' + parameter + '": ' + raw_json_value + '}').encode("utf-8")
+        return ("{" + json.dumps(parameter) + ": " + raw_json_value + "}").encode("utf-8")
 
-    baseline = await _send(send, "POST", url, headers, body(baseline_value))
-    control = await _send(send, "POST", url, headers, body(control_value))
-    probe = await _send(send, "POST", url, headers, body(payload.base_value))
+    sent = 0
+    baseline = await _send(send, "POST", url, headers, body(baseline_value)); sent += 1
+    control = await _send(send, "POST", url, headers, body(control_value)); sent += 1
+    probe = await _send(send, "POST", url, headers, body(payload.base_value)); sent += 1
     b = _observe("baseline", "baseline", baseline, "", ())
     c = _observe("same-type-control", "control", control, "", ())
     p = _observe("type-confusion-probe", payload.payload_id, probe, "", ())
-    record["observations"] = [b, c, p]
-    record["budget"] = {"limit": budget, "used": 3, "variants_not_sent": 0}
-    record["result"] = decide_type_confusion(b, c, p)
-    record["matched_variant"] = payload.payload_id if record["result"] == RESULT_LIKELY_UNHANDLED else None
+    observations = [b, c, p]
+    result = decide_type_confusion(b, c, p)
+    if repeat and result == RESULT_LIKELY_UNHANDLED:
+        again = await _send(send, "POST", url, headers, body(payload.base_value)); sent += 1
+        r = _observe("type-confusion-probe-repeat", payload.payload_id, again, "", ())
+        observations.append(r)
+        if not _ok(r):
+            result = RESULT_INCONCLUSIVE
+        elif r["status"] >= 500:
+            result = RESULT_REPRODUCIBLE
+        # else: the 5xx did not repeat; the single unhandled-input result stands (POTENTIAL in the scan layer)
+    record["observations"] = observations
+    record["budget"] = {"limit": budget, "used": sent, "variants_not_sent": 0}
+    record["result"] = result
+    record["matched_variant"] = payload.payload_id if result in (RESULT_LIKELY_UNHANDLED, RESULT_REPRODUCIBLE) else None
     record["expected_observable"] = payload.expected_observable
     record["finished_at"] = time.time()
     return record
