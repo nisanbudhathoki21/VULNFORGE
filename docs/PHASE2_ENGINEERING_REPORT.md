@@ -144,3 +144,13 @@ In priority order: finish Batch 4 (path traversal with a differential control, b
 - High lab, `--profile full`: traversal VERIFIED; `/.git/HEAD` VERIFIED; `/.env` LIKELY; matrix `path_traversal` and `configuration` CONFIRMED. Patched: none.
 
 **Limitations:** the fixtures are synthetic. The traversal check reads only the passwd signature. Windows path forms are not tested. Exposed-file probing covers two fixed paths only.
+
+## 9. Self-security audit (Batch 7, first slice)
+
+Checked against the live tool, not only the unit tests.
+
+- **Canary leakage:** an authenticated full-profile scan of the high lab (port 9016) used two canary credentials (`Authorization` bearer and `Cookie`). A search of the SQLite store (`scans`, `exchanges`, `evidence`, and every other table) and of `report.json`, `report.html`, `report.md`, `report.pdf`, and the CLI log found **zero** canary occurrences. Positive control: the search detects a canary placed in a plain file. The DB holds 117 `[REDACTED]` markers, and the 54 stored exchanges show `authorization` and `cookie` as `[REDACTED]`, which confirms the headers were sent and captured.
+- **Bind address:** the dashboard defaults to `HOST=127.0.0.1`.
+- **Redirects:** followed manually with each hop re-validated against scope.
+
+Not yet covered in Batch 7: rate-limit and crash-safety checks, PDF content beyond the canary search, and the dashboard's auth model.
