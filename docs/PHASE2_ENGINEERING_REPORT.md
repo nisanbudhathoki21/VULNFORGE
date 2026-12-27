@@ -1,13 +1,13 @@
-# VULNFORGE Phase 2 engineering report (Batches 1–2)
+# VULNFORGE Phase 2 engineering report (Batches 1–3)
 
-Status: **Batches 1 and 2 complete. Batches 3–10 not started.** This report covers only the work that is implemented, tested, and listed below.
+Status: **Batches 1–3 complete. Batches 4–10 not started.** This report covers only the work that is implemented, tested, and listed below.
 
 ## 1. Baseline and environment
 
 - Source inspected: GitHub `main` at `44baea0` (the latest commit on the remote; no newer commits were visible).
 - Local Windows working tree: not accessible from this environment. Changes that exist only there (including the reported 200-test baseline and import-error reporting) are not reflected here and must be reconciled before merging.
 - Test environment: Linux sandbox, Python 3.13.18. Windows 11 was **not** tested.
-- Baseline on `main`: 199 passed. After Batches 1–2: **263 passed** (199 existing + 64 new), 0 failed.
+- Baseline on `main`: 199 passed. After Batches 1–2: 263 passed (199 existing + 64 new). After Batch 3: **289 passed** (199 existing + 90 new), 0 failed.
 - Work branch: `phase2-foundation`, created from `main` in a scratch clone. Nothing was pushed or merged.
 
 ## 2. Architecture changes (Batch 1)
@@ -62,6 +62,7 @@ Full table: `docs/COVERAGE_MATRIX.md` (generated from code; a test fails if it d
 | `test_lifecycle_and_identity.py` | 23 | legacy mapping, promotion rules, fingerprints, duplicate splitting |
 | `test_coverage_registry.py` | 13 | statuses, roadmap integrity, honest labels, outcome mapping, committed doc sync |
 | `test_plugin_pipeline.py` | 1 | end-to-end passive scan records executions and persists them in the report |
+| `test_passive_content_plugins.py` | 26 | Batch 3: positive, negative, ambiguous, malformed and redaction cases for the four new passive plugins; real `ScanContext` check |
 
 Modified existing tests: 4 files, 7 assertions (listed in section 3).
 
@@ -74,7 +75,8 @@ Modified existing tests: 4 files, 7 assertions (listed in section 3).
 
 ## 7. Known limitations
 
-- Batches 3–10 are not implemented: no new passive detectors, no new active verifiers, no new labs, no AI integration, no dashboard changes, no new report formats.
+- Batches 4–10 are not implemented: no new active verifiers, no new labs, no AI integration, no dashboard changes, no new report formats.
+- Batch 3 passive detectors add findings only. They are not mapped to registry rows, so the coverage matrix does not change for them.
 - The five-state lifecycle is implemented as rules and a mapping. Stored records still use the legacy vocabulary and no new state is written to the database.
 - `KILLED` (legacy) and `NOT_REPRODUCIBLE` are mapped to each other, but the stored value remains `KILLED`.
 - Plugin prerequisites are advisory and not enforced.
@@ -83,4 +85,14 @@ Modified existing tests: 4 files, 7 assertions (listed in section 3).
 
 ## 8. Remaining work
 
-In priority order, following the Phase 2 specification: Batch 3 passive detectors (backup/config probes need active GET tests, so they belong in Batch 4), Batch 4 active verifiers with lab fixtures, Batch 5 authentication and API checks, Batch 6 research intelligence, Batch 7 infrastructure and security review, Batch 8 AI integration, Batch 9 dashboard and reporting, Batch 10 final validation.
+## 8a. Batch 3 (passive detectors)
+
+Added `vf2-passive-jwt-structure`, `vf2-passive-html-comments`, `vf2-passive-mixed-content`, `vf2-passive-source-map`, with shared helpers in `plugins/passive/_content.py` (not auto-registered). All findings are CANDIDATE. No request is sent. Secrets, tokens and placeholder values are masked before storage.
+
+Bugs found and fixed while testing: the HTML comment description leaked a bare `password = value` (generic redaction did not catch it), and the missing-`exp` JWT finding carried the signature CWE (now CWE-613).
+
+Source maps: the plugin reports the reference and does not fetch the map.
+
+## 8. Remaining work
+
+In priority order, following the Phase 2 specification: Batch 4 active verifiers with lab fixtures (including backup/config probes that need active GET tests), Batch 5 authentication and API checks, Batch 6 research intelligence, Batch 7 infrastructure and security review, Batch 8 AI integration, Batch 9 dashboard and reporting, Batch 10 final validation.
