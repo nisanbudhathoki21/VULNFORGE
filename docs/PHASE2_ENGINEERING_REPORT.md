@@ -1,4 +1,4 @@
-# VULNFORGE Phase 2 engineering report (Batches 1–8)
+# VULNFORGE Phase 2 engineering report (Batches 1–9; Batch 10 blocked)
 
 Status: **Batches 1–8 implemented for their stated scope, with the limits listed in each section. Batches 9–10 not started.** This report covers only the work that is implemented, tested, and listed below. Nothing is merged or pushed; `main` is at `44baea0`.
 
@@ -204,17 +204,59 @@ The high and medium labs get different schedules because their observed evidence
 
 - Resolution is class-level. A hypothesis for one endpoint is marked by the scanner's status for its whole class, so it is an approximation.
 - The agent runs at most two verifying rounds in the tests. A third round runs only when new evidence adds a class.
-- The agent is not exposed through the CLI or the dashboard yet. It is a Python API: `vulnforge.agent.loop.run_assessment`.
-- The approval gate is tested with a synthetic sensitive class. No real sensitive verifier exists yet, so no real operation is currently gated.
-- AI or LLM-driven reasoning is not implemented. Adding a provider would require a new interface and its own tests.
+- The Batch 8 limits below are superseded by Section 16 (Batch 9): the agent is now reachable through the dashboard, and `authentication_bypass` is a real gated class.
+- AI or LLM-driven reasoning is not implemented. Adding a provider would require a new interface and its own tests. The LLM provider layer was not built in this stage.
 - `check_classes` narrowing is a new optional field on `ScanConfig`. Its behavior is unchanged when it is unset (the regression suite passed before and after).
 
 ## 14. Test totals and state
+
+- Baseline on `main`: 199. After Batch 9: **384 passed, 0 failed** (full run of `vulnforge/tests` and `labs`).
+- Batch 9 adds `test_agent_service.py` (11 tests) and one identity-gate test in `test_agent_assessment.py` (now 19). Batch 8 counted 18 in that file.
+- `docs/COVERAGE_MATRIX.md` was checked against the generator (`render_coverage_markdown`) and is in sync. The matrix tracks vulnerability classes, and Batch 9 adds no class, so the matrix did not change.
 
 - Baseline on `main`: 199. After Batch 8: **372 passed, 0 failed**. New tests since the baseline: 173.
 - New test files in this stage: `test_auth_session_checks.py` (13), `test_endpoint_correlation.py` (5), `test_dashboard_guard.py` (7), `test_scanner_resilience.py` (8), `test_agent_assessment.py` (18).
 - Registry: `authentication_bypass` moved from MANUAL to PARTIALLY_IMPLEMENTED. PARTIALLY_IMPLEMENTED count is 8. Confirmable set is {bola, open_redirect, path_traversal, configuration, authentication_bypass}. `docs/COVERAGE_MATRIX.md` is regenerated, and `/home/user/COVERAGE_MATRIX.md` matches it.
 
-## 15. Commits on `phase2-foundation` (not merged, not pushed)
+## 16. Batch 9: assessment lifecycle, approval gate, dashboard view
 
-`e01178b` reflected input (batch 4 part 1) · `7016840` path traversal and exposed files (batch 4) · `73d0091` canary audit · `edfa469` plugin API docs · `3bec08e` auth identity probe (batch 5) · `2eabe35` endpoint correlation (batch 6) · `be85332` dashboard hardening and scanner resilience (batch 7) · `2923a7d` central class selection (batch 8 prep) · `b22cf49` assessment agent (batch 8).
+**Demonstrated live (loopback, dashboard on 127.0.0.1 with a separate agent memory directory, unpatched high lab):**
+
+1. Create without authorization: 400. Create with authorization: assessment starts.
+2. Observation round, then the first verifying round runs path_traversal, configuration, xss, sqli, cors. `authentication_bypass` is held as `AWAITING_APPROVAL`. The other permitted classes still run; they are not blocked by the pending class.
+3. Approve with a wrong phrase: 400. Approve a class that is not pending: 409. Resume while awaiting approval: 409.
+4. Approve with the exact phrase `APPROVE authentication_bypass`: 200. The run resumes, round 4 runs the identity probe, and the scanner confirms it. The status ends `COMPLETED`, and the memory integrity check returns ok.
+5. Each round's scanner result is stored under its scan id (`<assessment>-r<n>`). The existing scan endpoints and the findings endpoint return them.
+6. A search of the API output for `bearer`, `authorization`, `cookie`, and `password` returned no matches. A request with a foreign Host header returned 421.
+
+**Changes:**
+
+- `service.py`: lifecycle (create, pause, resume, stop, approve), persisted status (`CREATED`, `RUNNING`, `PAUSED`, `AWAITING_APPROVAL`, `COMPLETED`, `STOPPED`, `FAILED`, `INTERRUPTED`), and restart recovery. Assessments left running are marked `INTERRUPTED` when the process starts again. Identifiers are checked against a strict pattern, so path-like input is never resolved to a file.
+- `api.py` and `dashboard.py`: `/api/vf/agent/...` routes for create, list, get, hypotheses, history, pause, resume, stop, and approve. Errors map to 400, 404, or 409. Stored configuration keeps only the origin, host, port, mode, profile, and round limit. Credentials and headers are never accepted or stored.
+- `loop.py`: a checkpoint runs before each round, so pause and stop take effect at a round boundary. Resume loads prior state from memory: round numbering continues, classes already executed are not repeated, and hypothesis status is kept. Round scans are saved through the scan store.
+- `planner.py`: `SENSITIVE_CLASSES = {authentication_bypass}`. Each sensitive class needs a human approval per assessment.
+- `memory.py`: status, error, config, and update columns. `executed_classes`, `max_round`, and `load_hypotheses` support resume. An upsert never overwrites a hypothesis that scanner evidence has already resolved.
+- `agent.js` and `index.html`: an "Assessment agent" view. It builds the DOM with `textContent` only. It shows the status, approval prompts, reasoning summary, round list, and hypotheses. Hypotheses are labeled as proposals.
+
+**Defects found and fixed during this batch:**
+
+- A pending approval used to stop the whole round, so the other permitted classes never ran. Only the sensitive class now waits.
+- Resume re-proposed hypotheses and could reset resolved ones. Resolved hypotheses are now preserved.
+- The reasoning summary listed classes as "not run" when a later round had skipped them as already executed. The summary now lists executed classes from the round records.
+- Round scans were not persisted, so the operator could not reach their evidence. Persistence was added, with a test.
+- Two test assertions were vacuous (`or True`, and an iteration over an empty list). They were replaced with real checks.
+
+**Limits:**
+
+- Pause and stop are verified by unit tests of the controller and by the refused-state checks. They were not exercised in a live run, because a live pause depends on timing.
+- `INTERRUPTED` recovery is tested by writing a `RUNNING` record directly. It has not been tested by killing a live process mid-round.
+- Approval is recorded per class for one assessment. The approver name is fixed to `dashboard-operator`. There is no user identity.
+- The reasoning summary is deterministic text built from the round records. It is not generated by a model.
+
+## 17. Batch 10: Windows reconciliation (BLOCKED)
+
+No copy of the Windows repository exists in this environment. The search covered `/home/user`, `/mnt`, `/media`, and the root filesystem to depth 6. The only repository is `/home/user/audit/VULNFORGE`, with `origin` pointing to the public GitHub repository. The Windows changes cannot be compared, merged, or verified. The stage must be done on the machine that holds the Windows checkout, with a copy of `phase2-foundation` at `d1f6918` or later.
+
+## 18. Commits on `phase2-foundation` (not merged, not pushed)
+
+`e01178b` reflected input (batch 4 part 1) · `7016840` path traversal and exposed files (batch 4) · `73d0091` canary audit · `edfa469` plugin API docs · `3bec08e` auth identity probe (batch 5) · `2eabe35` endpoint correlation (batch 6) · `be85332` dashboard hardening and scanner resilience (batch 7) · `2923a7d` central class selection (batch 8 prep) · `b22cf49` assessment agent (batch 8) · `d1f6918` assessment lifecycle, approval gate, dashboard view (batch 9).
