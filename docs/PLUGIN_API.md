@@ -75,6 +75,22 @@ See `vulnforge/core/lifecycle.py`. Five states: `OBSERVATION`, `CANDIDATE`, `LIK
 
 Stored findings keep the legacy `status` values (`CANDIDATE`, `REPRODUCED`, `VERIFIED`, `KILLED`). `state_for_legacy()` maps them to the five states without changing any record.
 
+## Active verifiers (not plugins)
+
+Active checks are dedicated verifier modules, not registered plugins. Each runs only when its check ID is in the active profile allowlist and its class is in the selected portfolio.
+
+| Module | Check IDs | Class | Allowed in |
+|---|---|---|---|
+| `vulnforge/engine/reflection_verification.py` | `reflected_input_validation` | `xss` | safe-active, controlled-active, lab, full |
+| `vulnforge/engine/active_file_checks.py` | `path_traversal_validation` | `path_traversal` | controlled-active, lab |
+| `vulnforge/engine/active_file_checks.py` | `exposed_file_probe` | `configuration` | safe-active, controlled-active, lab, full |
+
+Rules that apply to all three:
+
+- `VERIFIED` requires the stored record to set `status = "VERIFIED"` as well as `reproduction_status`. Setting only the latter demotes the finding during finalization.
+- Stored evidence keeps signature family and counts, not response bodies or secret values.
+- A safe-active run sends exposure probes by design. Its tests assert that no traversal request is sent, not that zero requests are sent.
+
 ## Limitations
 
 - Only passive plugins are executed by the pipeline. No active plugin is registered yet; the active gate is implemented and tested but not yet used by a detector.
