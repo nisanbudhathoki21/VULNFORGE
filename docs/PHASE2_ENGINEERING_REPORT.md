@@ -1,13 +1,13 @@
-# VULNFORGE Phase 2 engineering report (Batches 1–4, Batch 4 partial)
+# VULNFORGE Phase 2 engineering report (Batches 1–4)
 
-Status: **Batches 1–3 complete. Batch 4 partially complete (one active verifier: reflected input). Batches 5–10 not started, and most of Batch 4 remains open.** This report covers only the work that is implemented, tested, and listed below.
+Status: **Batches 1–4 complete for their scoped checks. Batches 5–10 not started.** This report covers only the work that is implemented, tested, and listed below.
 
 ## 1. Baseline and environment
 
 - Source inspected: GitHub `main` at `44baea0` (the latest commit on the remote; no newer commits were visible).
 - Local Windows working tree: not accessible from this environment. Changes that exist only there (including the reported 200-test baseline and import-error reporting) are not reflected here and must be reconciled before merging.
 - Test environment: Linux sandbox, Python 3.13.18. Windows 11 was **not** tested.
-- Baseline on `main`: 199 passed. After Batches 1–2: 263 passed (199 existing + 64 new). After Batch 3: 289 passed (199 existing + 90 new). After Batch 4 (partial): **306 passed** (199 existing + 107 new), 0 failed.
+- Baseline on `main`: 199 passed. After Batches 1–2: 263 passed (199 existing + 64 new). After Batch 3: 289 passed (199 existing + 90 new). After Batch 4 (complete): **321 passed** (199 existing + 122 new), 0 failed.
 - Work branch: `phase2-foundation`, created from `main` in a scratch clone. Nothing was pushed or merged.
 
 ## 2. Architecture changes (Batch 1)
@@ -64,6 +64,7 @@ Full table: `docs/COVERAGE_MATRIX.md` (generated from code; a test fails if it d
 | `test_plugin_pipeline.py` | 1 | end-to-end passive scan records executions and persists them in the report |
 | `test_passive_content_plugins.py` | 26 | Batch 3: positive, negative, ambiguous, malformed and redaction cases for the four new passive plugins; real `ScanContext` check |
 | `test_reflection_verification.py` | 17 | Batch 4: reflected-input verifier against the real loopback medium lab (unpatched and patched), decision-function edge cases, gating, no-body-storage, matrix states |
+| `test_active_file_checks.py` | 15 | Batch 4: path traversal and exposed-file probes against the real high lab; gating by profile and portfolio; signature decision edge cases; no value storage; SQL candidate ranking before the cap |
 
 Modified existing tests: 4 files, 7 assertions (listed in section 3).
 
@@ -76,7 +77,7 @@ Modified existing tests: 4 files, 7 assertions (listed in section 3).
 
 ## 7. Known limitations
 
-- Batch 4 is partial. Only the reflected-input verifier is implemented. Path traversal, backup/config probes, and the other active families planned for Batch 4 are not implemented.
+- Batch 4 covers only the scoped probes listed in section 8b and 8c. Other active families (command injection, SSRF, deserialization, XXE, and so on) are not implemented.
 - Batches 5–10 are not implemented.
 - Batch 3 passive detectors add findings only. They are not mapped to registry rows, so the coverage matrix does not change for them.
 - The five-state lifecycle is implemented as rules and a mapping. Stored records still use the legacy vocabulary and no new state is written to the database.
@@ -124,3 +125,22 @@ In priority order, following the Phase 2 specification: Batch 4 active verifiers
 ## 8. Remaining work
 
 In priority order: finish Batch 4 (path traversal with a differential control, backup and config probes behind the safe-active gate), then Batch 5 (authentication and API checks), Batch 6 (research intelligence), Batch 7 (infrastructure and security review, including a scanner self-security pass), Batch 8 (AI integration, optional and deterministic-fallback), Batch 9 (dashboard and reporting), Batch 10 (final validation and FP/FN measurement against the corpus).
+
+## 8c. Batch 4 completion: path traversal and exposed-file probes
+
+- **Path traversal** (`path_traversal`, lab-only fixture `/api/attachment` on the high lab): an observed file-like parameter is probed with a dot-segment escape toward `etc/passwd`. VERIFIED only when the passwd signature is in a 200 response and a nonexistent-name control does not match. Allowed only in `controlled-active` and `lab` modes (via `path_traversal_validation` in the profile allowlist).
+- **Exposed files** (`configuration`): fixed paths `/.git/HEAD` and `/.env` on the observed origin, plus a nonexistent-path control. `/.git/HEAD` with its exact signature is VERIFIED. Dotenv-shaped content is LIKELY at most. Only the signature family and a key-line count are stored; no values or bodies.
+- The fixtures are synthetic. `/api/attachment` joins the name onto a virtual `files/` root with no containment check; the patched version returns 403 for escapes.
+- Matrix: `path_traversal` and `configuration` are PARTIALLY_IMPLEMENTED and can_confirm True, but only through the signature-verified paths above. The `configuration` class is broader than the probe, and this is stated in the registry reason text.
+
+**Defects found and fixed in this stage (real, not test-only):**
+1. `active_check_classes` existed on every profile but was never enforced. The new checks and the reflection check now enforce it.
+2. Exposed-file probes ran even when the `configuration` class was outside the selected portfolio, so the matrix (NOT_SELECTED) and the findings (VERIFIED) disagreed. All three active checks now require portfolio selection.
+3. A VERIFIED test record needs `status == VERIFIED` for finalization to keep the linked finding. The first version set only `reproduction_status`, and the traversal and git findings would have been demoted. Caught by test.
+4. SQL candidates were collected in alphabetical URL order and capped at 3 during collection. The new `/api/attachment` and `/api/file` routes sorted ahead of `/api/search`, which dropped the search lead that produces the reproduced parser error. Ranking now runs before the cap (`SQL_PRIORITY_PARAMETERS`). Caught by the existing high-lab end-to-end test.
+
+**Live evidence (CLI, LAB mode, loopback):**
+- High lab, `--profile high`: traversal on `/api/attachment` VERIFIED, matrix `path_traversal` CONFIRMED. Patched: TESTED_CLEAN.
+- High lab, `--profile full`: traversal VERIFIED; `/.git/HEAD` VERIFIED; `/.env` LIKELY; matrix `path_traversal` and `configuration` CONFIRMED. Patched: none.
+
+**Limitations:** the fixtures are synthetic. The traversal check reads only the passwd signature. Windows path forms are not tested. Exposed-file probing covers two fixed paths only.

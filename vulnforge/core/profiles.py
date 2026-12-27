@@ -40,7 +40,7 @@ PROFILES = {
         requests_per_second=8.0, max_concurrency=6, max_requests=1500,
         max_depth=3, max_pages=200, scan_timeout_s=1200,
         max_response_bytes=2_000_000, allows_active=True, allows_private_targets=True,
-        active_check_classes=["configured_authorization","cors_origin_reflection","open_redirect_validation","sql_injection_validation"],
+        active_check_classes=["configured_authorization","cors_origin_reflection","open_redirect_validation","sql_injection_validation","reflected_input_validation","exposed_file_probe"],
     ),
     "standard": Profile(
         name="standard",
@@ -48,7 +48,7 @@ PROFILES = {
         requests_per_second=10.0, max_concurrency=8, max_requests=5000,
         max_depth=4, max_pages=400, scan_timeout_s=2400,
         max_response_bytes=3_000_000, allows_active=True, allows_private_targets=True,
-        active_check_classes=["configured_authorization","cors_origin_reflection","open_redirect_validation","sql_injection_validation"],
+        active_check_classes=["configured_authorization","cors_origin_reflection","open_redirect_validation","sql_injection_validation","reflected_input_validation","exposed_file_probe"],
     ),
     "deep": Profile(
         name="deep",
@@ -56,7 +56,7 @@ PROFILES = {
         requests_per_second=15.0, max_concurrency=10, max_requests=15000,
         max_depth=5, max_pages=800, scan_timeout_s=5400,
         max_response_bytes=4_000_000, allows_active=True, allows_private_targets=True,
-        active_check_classes=["configured_authorization","cors_origin_reflection","open_redirect_validation","sql_injection_validation"],
+        active_check_classes=["configured_authorization","cors_origin_reflection","open_redirect_validation","sql_injection_validation","reflected_input_validation","exposed_file_probe"],
     ),
     "lab": Profile(
         name="lab",
@@ -64,7 +64,7 @@ PROFILES = {
         requests_per_second=25.0, max_concurrency=12, max_requests=30000,
         max_depth=6, max_pages=1500, scan_timeout_s=10800,
         max_response_bytes=6_000_000, allows_active=True, allows_private_targets=True,
-        active_check_classes=["configured_authorization","cors_origin_reflection","open_redirect_validation","sql_injection_validation"],
+        active_check_classes=["configured_authorization","cors_origin_reflection","open_redirect_validation","sql_injection_validation","reflected_input_validation","exposed_file_probe","path_traversal_validation"],
     ),
 }
 
@@ -72,10 +72,10 @@ PROFILES = {
 from dataclasses import replace
 PROFILES["safe-active"] = replace(PROFILES["standard"], name="safe-active",
     description="Opt-in, low-rate active mode; only configured supported modules run.",
-    requests_per_second=2.0, max_requests=1000, active_check_classes=["configured_authorization","cors_origin_reflection","open_redirect_validation","sql_injection_validation"])
+    requests_per_second=2.0, max_requests=1000, active_check_classes=["configured_authorization","cors_origin_reflection","open_redirect_validation","sql_injection_validation","reflected_input_validation","exposed_file_probe"])
 PROFILES["controlled-active"] = replace(PROFILES["standard"], name="controlled-active",
     description="Opt-in controlled mode; tests must be explicitly configured and supported.",
-    requests_per_second=2.0, max_requests=1000, active_check_classes=["configured_authorization","cors_origin_reflection","open_redirect_validation","sql_injection_validation"])
+    requests_per_second=2.0, max_requests=1000, active_check_classes=["configured_authorization","cors_origin_reflection","open_redirect_validation","sql_injection_validation","reflected_input_validation","exposed_file_probe","path_traversal_validation"])
 
 DEFAULT_PROFILE = "standard"
 

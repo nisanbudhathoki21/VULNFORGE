@@ -19,8 +19,8 @@ Do not edit by hand: `vulnforge/tests/test_coverage_registry.py` fails if this f
 | Status | Rows |
 |---|---:|
 | IMPLEMENTED | 0 |
-| PARTIALLY_IMPLEMENTED | 5 |
-| PASSIVE_ONLY | 27 |
+| PARTIALLY_IMPLEMENTED | 7 |
+| PASSIVE_ONLY | 25 |
 | MANUAL_VERIFICATION_REQUIRED | 52 |
 | PLANNED | 23 |
 | NOT_IMPLEMENTED | 16 |
@@ -60,8 +60,8 @@ Total registry rows: 123. Roadmap items: 121. Roadmap items mapped to existing r
 | access_control | Horizontal privilege escalation | PARTIALLY_IMPLEMENTED | `bola` | Configured two-identity comparison only. |
 | access_control | Vertical privilege escalation | MANUAL_VERIFICATION_REQUIRED | `privilege_escalation` | Surface inventory only. |
 | access_control | Forced browsing | PLANNED | (new row) | Read-only GET probes of observed privileged paths planned. |
-| access_control | Directory traversal | PASSIVE_ONLY | `path_traversal` | Passive file-content signature observation. |
-| access_control | Local file inclusion | PASSIVE_ONLY | `path_traversal` | Passive file-content signature observation. |
+| access_control | Directory traversal | PARTIALLY_IMPLEMENTED | `path_traversal` | Passive file-content signature observation. |
+| access_control | Local file inclusion | PARTIALLY_IMPLEMENTED | `path_traversal` | Passive file-content signature observation. |
 | access_control | Remote file inclusion | NOT_IMPLEMENTED | (new row) | Requires an attacker-controlled remote resource; excluded. |
 | access_control | Multi-tenant isolation failures | MANUAL_VERIFICATION_REQUIRED | `cross_tenant_access` | Surface inventory only. |
 | access_control | HTTP parameter pollution | PLANNED | (new row) | Duplicate-parameter differential GET planned. |
@@ -139,7 +139,7 @@ Total registry rows: 123. Roadmap items: 121. Roadmap items mapped to existing r
 | api | API rate limiting | PASSIVE_ONLY | `rate_limit` | Passive header and status observation. |
 | api | API schema and documentation exposure | PASSIVE_ONLY | `public_documentation` | Passive documentation-path observation. |
 | information_disclosure | Exposed backup files | PLANNED | (new row) | Read-only GET probes with negative control planned. |
-| information_disclosure | Exposed configuration files | PASSIVE_ONLY | `configuration` | Passive observation only; probes planned. |
+| information_disclosure | Exposed configuration files | PARTIALLY_IMPLEMENTED | `configuration` | Passive observation only; probes planned. |
 | information_disclosure | Exposed source maps | PASSIVE_ONLY | `information_disclosure` | sourceMappingURL references are extracted from analyzed JavaScript; map bodies are not fetched. |
 | information_disclosure | Exposed admin interfaces | PLANNED | (new row) | Read-only GET probes of known admin paths planned. |
 | information_disclosure | Debug endpoints | PASSIVE_ONLY | `debug_exposure` | Passive banner observation. |
@@ -174,7 +174,7 @@ Total registry rows: 123. Roadmap items: 121. Roadmap items mapped to existing r
 | `sqli` | PARTIALLY_IMPLEMENTED | yes | no | SQL error-signature observation on bounded GETs; no boolean, time, union, or second-order technique. |
 | `nosqli` | PASSIVE_ONLY | yes | no |  |
 | `xss` | PARTIALLY_IMPLEMENTED | yes | no |  |
-| `path_traversal` | PASSIVE_ONLY | yes | no |  |
+| `path_traversal` | PARTIALLY_IMPLEMENTED | yes | yes |  |
 | `file_upload` | MANUAL_VERIFICATION_REQUIRED | no | no | Surface or name heuristic only; automated detection is not implemented and manual verification is required. |
 | `xxe` | PASSIVE_ONLY | yes | no |  |
 | `template_injection` | PASSIVE_ONLY | yes | no |  |
@@ -195,7 +195,7 @@ Total registry rows: 123. Roadmap items: 121. Roadmap items mapped to existing r
 | `debug_exposure` | PASSIVE_ONLY | yes | no |  |
 | `error_disclosure` | PASSIVE_ONLY | yes | no |  |
 | `security_headers` | PASSIVE_ONLY | yes | no |  |
-| `configuration` | PASSIVE_ONLY | yes | no |  |
+| `configuration` | PARTIALLY_IMPLEMENTED | yes | yes |  |
 | `websocket_sse` | PASSIVE_ONLY | yes | no |  |
 | `version_disclosure` | PASSIVE_ONLY | yes | no |  |
 | `technology_disclosure` | PASSIVE_ONLY | yes | no |  |

@@ -6,12 +6,19 @@ never launches processes, opens arbitrary local paths, or fetches attacker URLs.
 from __future__ import annotations
 
 import html
+import posixpath
 import json
 import secrets
 import threading
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlsplit
+
+ATTACHMENTS = {
+    "files/guide.txt": "Fictional attachment guide.",
+    # Synthetic fixture only; not a real system file.
+    "etc/passwd": "root:x:0:0:root:/root:/bin/sh\ndaemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin\n",
+}
 
 LEVELS = {
     "critical": {"port": 9001, "title": "Critical Incident Portal"},
@@ -88,7 +95,7 @@ def _render_home(level: str, patched: bool) -> str:
     ) + "</ul><form action='/search' method='get'><label>Search <input name='q'></label><button>Search</button></form>"
     scenario_links = {
         "critical": [("/api/admin/settings", "Admin settings API"), ("/api/password-reset?email=alice%40example.test", "Password reset API"), ("/api/runner?task=status", "Training runner API"), ("/api/fetch?url=http%3A%2F%2Finternal.mock%2Fmetadata", "Mock internal fetch API")],
-        "high": [("/api/orders?id=1001", "Order API"), ("/api/documents/D-ACME-01", "Document API"), ("/api/admin/users", "Team administration API"), ("/api/search?q=roadmap", "Catalog search API"), ("/api/file?name=guide.txt", "Document preview API")],
+        "high": [("/api/attachment?name=guide.txt", "Attachment API"), ("/api/orders?id=1001", "Order API"), ("/api/documents/D-ACME-01", "Document API"), ("/api/admin/users", "Team administration API"), ("/api/search?q=roadmap", "Catalog search API"), ("/api/file?name=guide.txt", "Document preview API")],
         "medium": [("/api/public", "Public content API"), ("/search?q=hello", "Search"), ("/redirect?next=%2Fdashboard", "Return navigation"), ("/api/cache-profile", "Profile cache API")],
     }[level]
     body += "<h2>Application APIs</h2><ul>" + "".join(f"<li><a href='{path}'>{label}</a></li>" for path, label in scenario_links) + "</ul>"
@@ -153,8 +160,14 @@ class LabHandler(BaseHTTPRequestHandler):
         if path == "/logout":
             self.send_bytes(200, _page("Signed out", "<p>Training session ended.</p>", vulnerable=not patched), headers={"Set-Cookie": "lab_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax"}); return
         if path == "/api/openapi.json":
-            spec = {"openapi": "3.0.0", "info": {"title": LEVELS[level]["title"], "version": "1.0"}, "paths": {"/api/orders": {"get": {"parameters": [{"name": "id", "in": "query"}]}}, "/api/documents/{document_id}": {"get": {}}, "/api/admin/settings": {"get": {}}, "/api/search": {"get": {"parameters": [{"name": "q", "in": "query"}]}}}}
+            spec = {"openapi": "3.0.0", "info": {"title": LEVELS[level]["title"], "version": "1.0"}, "paths": {"/api/orders": {"get": {"parameters": [{"name": "id", "in": "query"}]}}, "/api/documents/{document_id}": {"get": {}}, "/api/admin/settings": {"get": {}}, "/api/search": {"get": {"parameters": [{"name": "q", "in": "query"}]}}, "/api/attachment": {"get": {"parameters": [{"name": "name", "in": "query"}]}}}}
             self.send_json(200, spec); return
+        if level == "high" and path in {"/.git/HEAD", "/.env"}:
+            # Synthetic exposed-file fixtures for the Batch 4 probe. Content is fictional; patched returns 404.
+            if patched:
+                self.send_bytes(404, _page("Not found", "<p>Not found</p>", vulnerable=False)); return
+            body = "ref: refs/heads/main\n" if path == "/.git/HEAD" else "APP_ENV=training\nDB_HOST=127.0.0.1\nFEATURE_FLAG=training\n"
+            self.send_bytes(200, body, content_type="text/plain; charset=utf-8"); return
         if path == "/dashboard" or path == "/profile":
             body = (f"<p>Signed in as <b>{html.escape(who['user'])}</b> in tenant <b>{html.escape(who['tenant'])}</b>.</p>" if who else "<p>Anonymous view. <a href='/login'>Sign in</a></p>")
             self.send_bytes(200, _page("Dashboard" if path == "/dashboard" else "Profile", body, vulnerable=not patched)); return
@@ -255,6 +268,15 @@ class LabHandler(BaseHTTPRequestHandler):
                 finally:
                     con.close()
                 return
+            if path == "/api/attachment":
+                # Join-without-containment fixture: unpatched lets '..' escape the 'files/' root; patched refuses.
+                name = q.get("name", [""])[0]
+                resolved = posixpath.normpath("/" + "files/" + name).lstrip("/")
+                if patched and not resolved.startswith("files/"):
+                    self.send_json(403, {"error": "forbidden"}); return
+                if resolved in ATTACHMENTS:
+                    self.send_json(200, {"file": ATTACHMENTS[resolved], "source": "synthetic fixture"}); return
+                self.send_json(404, {"error": "not found"}); return
             if path == "/api/file":
                 name = q.get("name", ["guide.txt"])[0]
                 # A tiny virtual filesystem; traversal can expose only a fake in-memory document.

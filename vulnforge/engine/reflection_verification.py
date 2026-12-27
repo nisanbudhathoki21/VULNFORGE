@@ -76,7 +76,11 @@ async def execute_reflection_tests(ctx) -> None:
     if not specs:
         return
     profile = get_profile(ctx.config.profile_name)
-    if not ctx.config.active_requested or not profile.allows_active:
+    from .active_file_checks import class_selected
+    gated = (not ctx.config.active_requested or not profile.allows_active
+             or "reflected_input_validation" not in profile.active_check_classes
+             or not class_selected(ctx, "xss"))
+    if gated:
         for spec in specs:
             ctx.test_plan.append(PlannedTest(
                 "test-" + uuid.uuid4().hex[:12], "", TEST_TYPE, spec["endpoint"], "GET", REQUEST_COST,
