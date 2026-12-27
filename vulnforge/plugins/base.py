@@ -56,8 +56,8 @@ def registered_plugins() -> List[DetectorPlugin]:
     return [cls() for cls in _REGISTRY]
 
 
-def load_builtin_plugins() -> List[DetectorPlugin]:
-    """Import all bundled plugin modules so their @register decorators run."""
+def load_builtin_plugins(on_error=None) -> List[DetectorPlugin]:
+    """Import bundled plugins; report individual import failures when requested."""
     import importlib
     import pkgutil
     from .. import plugins as pkg
@@ -67,7 +67,9 @@ def load_builtin_plugins() -> List[DetectorPlugin]:
             continue
         try:
             importlib.import_module(name)
-        except Exception:
-            # A broken optional plugin must not break the platform.
+        except Exception as exc:
+            # A broken optional plugin must not break the platform, but must be visible.
+            if on_error is not None:
+                on_error(name, exc)
             continue
     return registered_plugins()

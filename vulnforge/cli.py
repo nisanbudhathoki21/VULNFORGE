@@ -1034,7 +1034,7 @@ def main(argv=None):
             return 0
         if args.command=="plugins":
             from .plugins.base import load_builtin_plugins
-            for p in load_builtin_plugins(): print(f"{p.id:34} {'PASSIVE' if p.passive else 'ACTIVE'}  {p.name}")
+            for p in load_builtin_plugins(on_error=lambda name, exc: print(f"WARNING: failed to load plugin {name}: {exc}", file=sys.stderr)): print(f"{p.id:34} {'PASSIVE' if p.passive else 'ACTIVE'}  {p.name}")
             return 0
         if args.command=="resume":
             store=Store(args.db); row=store.get_scan(args.scan_id) if args.scan_id else (store.list_scans()[0] if store.list_scans() else None)

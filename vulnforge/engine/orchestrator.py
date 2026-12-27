@@ -1189,7 +1189,7 @@ class PassiveChecksStage(Stage):
     async def run(self, ctx):
         from ..plugins.base import load_builtin_plugins
         new_findings=0
-        for plugin in load_builtin_plugins():
+        for plugin in load_builtin_plugins(on_error=lambda name, exc: ctx.emit("error", f"plugin import failed: {name}: {exc}")):
             if not plugin.passive or ctx.stopped: continue
             try: findings=plugin.run(ctx)
             except Exception as exc:
