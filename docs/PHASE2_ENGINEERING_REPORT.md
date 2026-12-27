@@ -323,6 +323,26 @@ No copy of the Windows repository exists in this environment. The search covered
 
 **Test totals:** full suite **418 passed, 0 failed** (399 + 19).
 
+## 19a. Batch 11 follow-up: awaitable sender and live JSON adapter
+
+**Built and tested (commit `61cf488`):**
+
+- `vulnforge/research/runner.py`: the run functions are now async. They accept a sender that returns either a dict or an awaitable dict. The sender is still injected, so the engine still does no network I/O.
+- `vulnforge/research/live.py`: `requester_sender(requester, module)` adapts the scope-checked `Requester` (`vulnforge/http/client.py`) to the runner's sender contract. Scope, rate, budget, and redirect controls stay in `Requester` and `AuthorizationContext`.
+- `vulnforge/tests/test_research_live.py`: 4 tests run `json-type-confusion` (JT-01) through the real `Requester` against the loopback fixture in vulnerable, patched, and always-500 modes, plus a scope refusal. Vulnerable gives LIKELY_UNHANDLED_INPUT with 3 requests (200, 200, 500). Patched and always-500 do not. The scope refusal is recorded as errors in every observation, not as a result.
+
+**Correction to the earlier batch 11 text:** section 19 reported 418 tests. The current total is 422 (see below).
+
+**Not done:**
+
+- The live adapter is not wired into `orchestrator.py`, the class verifiers, or the dashboard. The JSON family has no registry class (`improper_input_validation` is MANUAL_VERIFICATION_REQUIRED with no verifier, so it is not mapped). Reflection already runs live through `reflection_verification.py`, so it is not duplicated.
+- The crawler captures JSON body fields only from forms whose `enctype` contains "json". It does not infer JSON fields from scripts, so JSON endpoints without such forms are not discovered.
+- Nothing produces VERIFIED. Evidence stores status codes and boolean observations, not response bodies.
+
+**Test totals:** full suite `vulnforge/tests labs`: **422 passed, 0 failed, 1 warning** (136 s). This includes 19 payload research tests and 4 live adapter tests.
+
+**Process check:** no listeners on ports 9000–9049 after Batch 9. The processes stopped earlier are confirmed not running.
+
 ## 20. Commits on `phase2-foundation` (not merged, not pushed)
 
-`e01178b` reflected input (batch 4 part 1) · `7016840` path traversal and exposed files (batch 4) · `73d0091` canary audit · `edfa469` plugin API docs · `3bec08e` auth identity probe (batch 5) · `2eabe35` endpoint correlation (batch 6) · `be85332` dashboard hardening and scanner resilience (batch 7) · `2923a7d` central class selection (batch 8 prep) · `b22cf49` assessment agent (batch 8) · `d1f6918` assessment lifecycle, approval gate, dashboard view (batch 9) · `da9840b` report for batch 9 · `a716d0f` CWE catalogue import (intelligence part 1) · `e6a21b0` report for the CWE stage · `dce5f4a` approval race fix · `1bed0cb` payload research engine slice.
+`e01178b` reflected input (batch 4 part 1) · `7016840` path traversal and exposed files (batch 4) · `73d0091` canary audit · `edfa469` plugin API docs · `3bec08e` auth identity probe (batch 5) · `2eabe35` endpoint correlation (batch 6) · `be85332` dashboard hardening and scanner resilience (batch 7) · `2923a7d` central class selection (batch 8 prep) · `b22cf49` assessment agent (batch 8) · `d1f6918` assessment lifecycle, approval gate, dashboard view (batch 9) · `da9840b` report for batch 9 · `a716d0f` CWE catalogue import (intelligence part 1) · `e6a21b0` report for the CWE stage · `dce5f4a` approval race fix · `1bed0cb` payload research engine slice · `6d34c43` report for the slice · `61cf488` awaitable sender and live JSON adapter (batch 11 follow-up).
