@@ -216,7 +216,7 @@ The high and medium labs get different schedules because their observed evidence
 
 - Baseline on `main`: 199. After Batch 8: **372 passed, 0 failed**. New tests since the baseline: 173.
 - New test files in this stage: `test_auth_session_checks.py` (13), `test_endpoint_correlation.py` (5), `test_dashboard_guard.py` (7), `test_scanner_resilience.py` (8), `test_agent_assessment.py` (18).
-- Registry: `authentication_bypass` moved from MANUAL to PARTIALLY_IMPLEMENTED. PARTIALLY_IMPLEMENTED count is 8. Confirmable set is {bola, open_redirect, path_traversal, configuration, authentication_bypass}. `docs/COVERAGE_MATRIX.md` is regenerated, and `/home/user/COVERAGE_MATRIX.md` matches it.
+- Registry: 123 classes (corrected; earlier sections said 124). `authentication_bypass` moved from MANUAL to PARTIALLY_IMPLEMENTED. PARTIALLY_IMPLEMENTED count is 8. Confirmable set is {bola, open_redirect, path_traversal, configuration, authentication_bypass}. `docs/COVERAGE_MATRIX.md` is regenerated, and `/home/user/COVERAGE_MATRIX.md` matches it.
 
 ## 16. Batch 9: assessment lifecycle, approval gate, dashboard view
 
@@ -257,6 +257,33 @@ The high and medium labs get different schedules because their observed evidence
 
 No copy of the Windows repository exists in this environment. The search covered `/home/user`, `/mnt`, `/media`, and the root filesystem to depth 6. The only repository is `/home/user/audit/VULNFORGE`, with `origin` pointing to the public GitHub repository. The Windows changes cannot be compared, merged, or verified. The stage must be done on the machine that holds the Windows checkout, with a copy of `phase2-foundation` at `d1f6918` or later.
 
-## 18. Commits on `phase2-foundation` (not merged, not pushed)
+## 18. CWE catalogue (intelligence Part 1)
 
-`e01178b` reflected input (batch 4 part 1) · `7016840` path traversal and exposed files (batch 4) · `73d0091` canary audit · `edfa469` plugin API docs · `3bec08e` auth identity probe (batch 5) · `2eabe35` endpoint correlation (batch 6) · `be85332` dashboard hardening and scanner resilience (batch 7) · `2923a7d` central class selection (batch 8 prep) · `b22cf49` assessment agent (batch 8) · `d1f6918` assessment lifecycle, approval gate, dashboard view (batch 9).
+**Scope of this stage:** import, validate, and store the supplied CWE v4.15 file, with classification and the first curated detector mappings. CVE, CPE, CAPEC, KEV, CVSS, dashboard integration, and new detectors are **not built** in this stage.
+
+**Source:** `vulnforge/intel/data/cwe_software_weaknesses_v4.15.csv` (byte-identical to the upload; SHA-256 `4d89bd6a…c055f`). The version `4.15` comes from the file name only. The file does not state a version.
+
+**Real counts from the intelligence database (`/tmp/intel2.db`, built by the importer):**
+
+| Measure | Count |
+|---|---|
+| CWE entries supplied | 840 |
+| CWE entries imported | 840 (0 rejected; 3 whitespace warnings, stored as supplied) |
+| Levels | Base 429, Variant 290, Class 104, Pillar 10, Compound 7 |
+| Relationships (parent/child) | 0. The file has no hierarchy column. The relationship API rejects cycles and unknown IDs, but no edges were imported. |
+| Curated detector mappings | 38 (DIRECT 3, PARTIAL 35). Every mapped CWE exists in the file, and every detector exists in the registry. |
+| Entries with curated applicability | 38. Applicability: BLACK_BOX_DETECTABLE 31, PASSIVE_DETECTABLE 6, SOURCE_CODE_ANALYSIS 1. |
+| Entries with the unreviewed placeholder | 802 (MANUAL_REVIEW, basis `unreviewed-default`). This means "no evidence yet", not a detection claim. |
+| Domain (rule-derived, heuristic) | Other/cross-domain 438; Authentication and authorization 112; Web application 56; Memory safety 51; Cryptography 43; Input validation 42; Injection 35; OS 12; Configuration 11; Network 10; API 8; Supply chain 7; Container 4; Mobile 4; AI/ML 3; Hardware/firmware 3; Cloud 1 |
+
+**Not verified by this stage:** domain accuracy. A sample of 12 entries showed two wrong assignments before the symlink and upload rules were fixed. The known error is CWE-5 (J2EE misconfiguration), which is labeled Cryptography because its text mentions encryption. Half the catalogue falls into "Other", because the keyword rules cannot place it.
+
+**Registry status (measured from code, not earlier notes):** 123 classes, not the 124 stated in earlier sections. Status: MANUAL_VERIFICATION_REQUIRED 51, PASSIVE_ONLY 25, PLANNED 23, NOT_IMPLEMENTED 16, PARTIALLY_IMPLEMENTED 8. Zero are "fully implemented" under the registry's definitions. Supported 33. Confirmable: authentication_bypass, bola, configuration, open_redirect, path_traversal.
+
+**Tests:** `vulnforge/tests/test_cwe_catalogue.py` (15). Full suite: **399 passed, 0 failed** (384 previous + 15).
+
+**Limits:** no hierarchy data; keyword classification is unreviewed; applicability is curated for only 38 entries; the dashboard and CLI do not yet expose the catalogue (use `python -m vulnforge.intel.cwe_import <csv> <db>`).
+
+## 19. Commits on `phase2-foundation` (not merged, not pushed)
+
+`e01178b` reflected input (batch 4 part 1) · `7016840` path traversal and exposed files (batch 4) · `73d0091` canary audit · `edfa469` plugin API docs · `3bec08e` auth identity probe (batch 5) · `2eabe35` endpoint correlation (batch 6) · `be85332` dashboard hardening and scanner resilience (batch 7) · `2923a7d` central class selection (batch 8 prep) · `b22cf49` assessment agent (batch 8) · `d1f6918` assessment lifecycle, approval gate, dashboard view (batch 9) · `da9840b` report for batch 9 · `a716d0f` CWE catalogue import (intelligence part 1).
