@@ -19,5 +19,6 @@ def requester_sender(requester, module: str) -> Callable[..., Awaitable[Dict[str
             "body": exchange.response_body or "",
             "error": exchange.error,
             "exchange_id": exchange.exchange_id,
+            "headers": dict(exchange.response_headers or {}),
         }
     return send

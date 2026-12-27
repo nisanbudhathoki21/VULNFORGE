@@ -151,7 +151,8 @@ async def execute_json_type_confusion_tests(ctx) -> None:
                 for obs in run.get("observations", []):
                     record["observations"].append({**obs, "payload_id": payload.payload_id})
                 record["payload_runs"].append({"payload_id": payload.payload_id, "result": run.get("result"),
-                                               "requests": len(run.get("observations", []))})
+                                               "requests": len(run.get("observations", [])),
+                                               "differential": run.get("differential")})
             result = _candidate_result(record["payload_runs"])
             record["result"] = result
             record["reproduction_status"] = result

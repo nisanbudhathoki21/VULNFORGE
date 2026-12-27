@@ -11,6 +11,8 @@ import inspect
 import json
 import time
 import uuid
+
+from .differential import compare, fingerprint
 from typing import Any, Callable, Dict, List, Optional, Tuple
 from urllib.parse import parse_qsl, urlsplit, urlunsplit
 
@@ -68,6 +70,9 @@ def _observe(kind: str, variant_id: str, exchange: Dict[str, Any], marker: str, 
         "kind": kind,
         "variant_id": variant_id,
         "exchange_id": exchange.get("exchange_id") or "",
+        # Bounded fingerprint for differential analysis. The raw body is not kept on the observation.
+        "fingerprint": fingerprint(int(exchange.get("status") or 0), str(exchange.get("content_type") or ""),
+                                   body, exchange.get("headers") or {}),
         "status": int(exchange.get("status") or 0),
         "error": exchange.get("error"),
         "content_type": str(exchange.get("content_type") or "").lower(),
@@ -175,6 +180,14 @@ async def run_json_type_confusion(send: Sender, url: str, parameter: str, baseli
             result = RESULT_REPRODUCIBLE
         # else: the 5xx did not repeat; the single unhandled-input result stands (POTENTIAL in the scan layer)
     record["observations"] = observations
+    fb, fc, fp = b["fingerprint"], c["fingerprint"], p["fingerprint"]
+    record["differential"] = {
+        # The control is a same-type request with a different value, so its body is expected to differ from the
+        # baseline. This is recorded for description only; no stability claim is made from it.
+        "baseline_vs_control": compare(fb, fc),
+        "probe_vs_control": compare(fc, fp),
+        "note": "Descriptive only. Differences do not decide the result; the status-code rule does.",
+    }
     record["budget"] = {"limit": budget, "used": sent, "variants_not_sent": 0}
     record["result"] = result
     record["matched_variant"] = payload.payload_id if result in (RESULT_LIKELY_UNHANDLED, RESULT_REPRODUCIBLE) else None

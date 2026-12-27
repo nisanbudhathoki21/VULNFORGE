@@ -113,6 +113,14 @@ def test_vulnerable_fixture_is_reproducible_through_run_scan(lab):
     t = tests[0]
     assert t["status"] == "EXECUTED" and t["result"] == "REPRODUCIBLE" and t["result_state"] == "REPRODUCIBLE"
     assert [r["result"] for r in t["payload_runs"]] == ["REPRODUCIBLE_UNHANDLED_INPUT"] * 2
+    # Differential view (descriptive only): the control is stable, and the probe differs from the control
+    # in status and in JSON shape, which is the response difference that the status rule decides on.
+    for run in t["payload_runs"]:
+        d = run["differential"]
+        assert "control_stable_with_baseline" not in d    # no stability claim is made from a different-value control
+        assert d["baseline_vs_control"]["status"]["equal"] is True
+        assert d["probe_vs_control"]["status"] == {"baseline": 200, "other": 500, "equal": False}
+        assert d["probe_vs_control"]["normalized_body_equal"] is False
     # The scan's own exchange log proves the engine ran: 2 payloads x 4 requests, all module json-type-confusion.
     assert len(_json_posts(ctx)) == COST_PER_CANDIDATE
     assert [e.status for e in _json_posts(ctx)] == [200, 200, 500, 500, 200, 200, 500, 500]
