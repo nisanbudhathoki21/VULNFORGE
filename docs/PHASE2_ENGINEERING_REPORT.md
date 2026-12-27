@@ -416,6 +416,42 @@ No copy of the Windows repository exists in this environment. The search covered
 
 **Reflection behaviour.** `reflection_verification.py` is unchanged. The existing reflection tests pass without modification.
 
+## 19c. Differential comparison and integration corrections
+
+**Status: differential fingerprinting implemented and tested; it is descriptive only. It does not decide any result.** It is a partial feature of the differential methodology. The mission's other parts (state, auth-context, taint, fuzzing, and so on) are not implemented by this section.
+
+**Corrections to the session record (verified this session):**
+
+- The two integration failures recorded earlier (`test_out_of_scope_target_is_refused_before_any_request` and `test_requester_failure_is_inconclusive_not_success`) **do not reproduce**. The integration file ran 21 passed on two consecutive runs at `54ce236`. The root cause of the earlier run is **not identified**; it is not claimed to be fixed by any particular change.
+- Gate order confirmed in `vulnforge/engine/json_type_confusion.py`: inside the candidate loop, the scope check (`ctx.authorization.check`) runs before the budget check. Consent is decided when candidates are built (`json_candidates.py`), so an out-of-scope target reports the scope reason.
+- The JSON integration was already committed (`ddb6e5a`, `a0f70e3`, `aca6a46`, `8b56587`, `54ce236`). The earlier session note that it was uncommitted was out of date.
+
+**Built (commits listed in the final engineering report for this session):**
+
+- `vulnforge/research/differential.py`: `fingerprint()` reduces a response to status, content type, a digest of the normalized body, body length, a JSON shape (paths and value types, no values), and security headers. Dynamic tokens (UUIDs, timestamps, long hex, token-like values) are normalized before digesting. `compare()` describes differences only. Header values are kept only for a fixed list of security headers; other headers are stored as a SHA-256 digest, so a change is visible but the value is not.
+- `vulnforge/tests/test_differential.py`: 8 pure-function tests (normalization, shape, header handling, control-stability helper, timing).
+- `vulnforge/research/runner.py`: each JSON observation carries a `fingerprint`; the run record carries a `differential` block with `baseline_vs_control` and `probe_vs_control`.
+- `vulnforge/engine/json_type_confusion.py`: each `payload_runs` entry carries that `differential` block into the scan record.
+- `vulnforge/research/live.py`: the adapter passes response headers to the runner.
+- `vulnforge/tests/test_json_type_confusion_integration.py`: the vulnerable-fixture test now asserts the differential block: baseline and same-type control both 200; probe 500 against control 200; probe body differs after normalization.
+
+**Mistake found and corrected in this session:** I first wrote a `control_stable_with_baseline` field and a test asserting it. It was wrong: the control is a same-type request with a different value (`2` against baseline `7`), so its body is expected to differ. A stability claim needs the same request sent twice, which the runner does not do for the baseline. The field was removed, the comparison was renamed to `baseline_vs_control`, and the test asserts that the field is absent. No stability claim is made.
+
+**Rules kept:**
+
+- A response difference never produces CONFIRMED. The differential block is recorded for description; the existing status-code rule still decides REPRODUCIBLE, POTENTIAL, or INCONCLUSIVE. The status-code rule is unchanged.
+- Response bodies are not stored. Only digests, JSON paths and types, and status codes are kept.
+- Timing is recorded as information only (`timing_summary`, `decision_use: none`). It is not wired into the scanner record.
+
+**Limitations:**
+
+- The differential block is not used by any verdict, finding, or dashboard view. It appears in the scan record only.
+- Only one baseline/control/probe triple is compared per payload. There is no repeated baseline, so run-to-run noise on the baseline is not measured.
+- The JSON shape comparison covers the first 200 paths and at most 5 array items per array.
+- No differential analysis exists for reflection checks or any other methodology.
+
+**Test totals:** full suite `vulnforge/tests labs`: **451 passed, 0 failed, 1 warning** (about 3 minutes). This is 422 at `4ebdf11`, plus 21 integration tests, plus 8 differential tests.
+
 ## 20. Commits on `phase2-foundation` (not merged, not pushed)
 
 `e01178b` reflected input (batch 4 part 1) · `7016840` path traversal and exposed files (batch 4) · `73d0091` canary audit · `edfa469` plugin API docs · `3bec08e` auth identity probe (batch 5) · `2eabe35` endpoint correlation (batch 6) · `be85332` dashboard hardening and scanner resilience (batch 7) · `2923a7d` central class selection (batch 8 prep) · `b22cf49` assessment agent (batch 8) · `d1f6918` assessment lifecycle, approval gate, dashboard view (batch 9) · `da9840b` report for batch 9 · `a716d0f` CWE catalogue import (intelligence part 1) · `e6a21b0` report for the CWE stage · `dce5f4a` approval race fix · `1bed0cb` payload research engine slice · `6d34c43` report for the slice · `61cf488` awaitable sender and live JSON adapter (batch 11 follow-up) · `4ebdf11` report for batch 11 follow-up · `a0f70e3` JSON discovery, repeat probe, request URL · `ddb6e5a` JSON check integrated under improper_input_validation · `aca6a46` integration tests.
