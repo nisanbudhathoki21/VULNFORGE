@@ -343,6 +343,79 @@ No copy of the Windows repository exists in this environment. The search covered
 
 **Process check:** no listeners on ports 9000–9049 after Batch 9. The processes stopped earlier are confirmed not running.
 
+## 19b. JSON type-confusion integrated into the normal scan
+
+**Status: implemented and tested through the normal scan path, for one narrow methodology.** It is a partial implementation of the registry class `improper_input_validation`. It is not a general input-validation capability.
+
+**Taxonomy decision.** The project already had an input-validation item: `improper_input_validation` in the coverage roadmap (API category, status MANUAL_VERIFICATION_REQUIRED, no test). JSON type confusion was added as a **methodology under that class**, not as a new class. The roadmap item was promoted to a core registry row (PARTIALLY_IMPLEMENTED, supported, `can_confirm` False). No duplicate class was created.
+
+**Files changed (commits `a0f70e3`, `ddb6e5a`, `aca6a46`):**
+
+| File | Change |
+|---|---|
+| `vulnforge/engine/json_type_confusion.py` (new) | Execute stage (gates, scope, budget, candidate cap, per-candidate records) and verify stage (findings for POTENTIAL and REPRODUCIBLE only); matrix summary |
+| `vulnforge/research/json_candidates.py` (new) | Discovery without network I/O: explicit `json_tests`, JSON-encoded forms, recorded JSON bodies; consent rule; skip reasons |
+| `vulnforge/research/runner.py` | Budget counts real sends; optional repeat probe; REPRODUCIBLE result; JSON key escaped |
+| `vulnforge/research/live.py` | Adapter returns exchange IDs for evidence linkage |
+| `vulnforge/core/models.py`, `vulnforge/engine/inventory.py` | `Parameter.request_url`: concrete URL for JSON form fields (`endpoint_url` is a shape key and is not sent) |
+| `vulnforge/engine/orchestrator.py` | Execute call in ControlledTestingStage, verify call in VerificationStage (reflection calls untouched) |
+| `vulnforge/core/profiles.py` | Gate `json_type_confusion` added to the same profiles that allow reflection checks |
+| `vulnforge/engine/vulnerability_registry.py`, `coverage_roadmap.py`, `methodology.py` | Core row, roadmap mapping, method card `VF-METHOD-JSON-TYPE-1` |
+| `labs/research_fixture.py` | `/` page with one JSON-encoded form; `flaky-once` mode |
+| `docs/COVERAGE_MATRIX.md` | Regenerated from the renderer (not hand-edited) |
+| `vulnforge/tests/test_coverage_registry.py`, `test_vulnerability_profiles.py` | Pinned counts updated (core 47 to 48, supported 33 to 34, PARTIALLY_IMPLEMENTED 8 to 9), with the reason in a comment |
+| `vulnforge/tests/test_json_type_confusion_integration.py` (new) | 23 tests, all through `run_scan`, the store, the dashboard route, or the CLI, plus unit tests for discovery and decision rules |
+
+**Gates, in order:** registry selection (class not in the test portfolio means no records and no requests) → active flag → profile allows active → profile gate → scope check per candidate → budget check (8 requests needed; a partial run is never started) → candidate cap (3 per scan). Every skip is recorded with a reason.
+
+**Consent rule (safety decision).** The baseline and control requests are POST, PUT, or PATCH and can change server state. A discovered candidate with a state-changing method is therefore probed **only** when the operator's `--auth` file has a `json_tests` entry for the same method, URL, and field. Without it the candidate is recorded as MANUAL_VERIFICATION_REQUIRED. Discovery alone therefore never sends a state-changing request.
+
+**Result states (named as requested):**
+
+| State | When it is produced | Finding |
+|---|---|---|
+| NOT_TESTED | Candidate exists but no probe ran (scope, budget, cap, or no surface) | none |
+| MANUAL_VERIFICATION_REQUIRED | State-changing candidate without consent; manual workflow in the method card | none |
+| PLANNED / BLOCKED | Plan created; gated by active flag, profile, or gate | none |
+| EXECUTED | Probes completed and were handled (no 5xx). Not proof of absence | none |
+| INCONCLUSIVE | Baseline or control not 2xx, errors, or unstable | none |
+| POTENTIAL | One 5xx on an unexpected type that did not repeat | CANDIDATE, low |
+| REPRODUCIBLE | The 5xx repeated within the run | LIKELY (REPRODUCED), medium |
+| CONFIRMED | Never produced. `can_confirm` is False | none |
+| NOT_VULNERABLE | Not emitted. A handled probe cannot prove absence; the matrix uses TESTED_CLEAN with a scoped reason | none |
+
+**End-to-end evidence (CLI, loopback vulnerable fixture).** Command: `python -m vulnforge scan http://127.0.0.1:9101/ --lab --yes --scope <policy allowing POST> --auth <json_tests> --json`. Result: test record `EXECUTED`, `REPRODUCIBLE` for JT-01 and JT-02; 8 POSTs with module `json-type-confusion` in the exchange log (statuses 200, 200, 500, 500, 200, 200, 500, 500); finding `VF-dc37ff3a46eb` (REPRODUCED, medium) stored in the findings table; matrix row OBSERVATION_ONLY; 22 requests total; 0 scope denials.
+
+**Test results.** Full suite `vulnforge/tests labs`: **443 passed, 0 failed, 1 warning** (179 s). Before this stage: 422. New tests: 21 (the integration file). Coverage-registry and profile tests updated as described above.
+
+**Mutation checks (targeted tests).** Removing the consent check failed 1 test; removing the budget check failed 1 test; treating a single 5xx as reproducible failed 1 test. Each file was restored and verified byte-identical.
+
+**Failures and how they were resolved:**
+
+1. **POTENTIAL was unreachable.** The first runner change treated a 5xx that did not repeat as INCONCLUSIVE, and the executor always requests the repeat. Fixed in the runner: a non-repeating 5xx stays a single unhandled-input result (POTENTIAL). A new `flaky-once` fixture mode tests this path.
+2. **Test selection errors.** Two tests read the first JSON record. That record was the discovered form on `/`, which is correctly MANUAL. Fixed by selecting records by endpoint. The assertions did not change.
+3. **CLI POST refused by default.** The CLI's default scope policy allows only GET, HEAD, and OPTIONS. The POST was refused and recorded as a scope denial. This is the intended control. The CLI test supplies a scope policy that explicitly allows POST for the loopback host.
+4. **Pinned counts.** Two test files pinned the core count (47) and the supported count (33). Both were updated to 48 and 34 with the reason in a comment. The status count 8 became 9.
+5. **Shell error.** A `pkill -f` pattern matched the shell's own command line and killed it (exit -1). Nothing was changed by that command. Ports were rechecked afterwards.
+
+**Limitations (remaining work):**
+
+- Only top-level numeric JSON fields are tested. Nested fields, arrays, strings, enums, and boolean fields are not.
+- Discovery does not read JSON field names from scripts. The crawler captures JSON fields only from forms with a JSON `enctype`.
+- OpenAPI request-body schemas are not parsed into fields. The parser records content types only (`api_schema.py`).
+- Because of the consent rule, automatic discovery alone produces MANUAL candidates for POST fields. Active probing needs a `json_tests` entry written by the operator.
+- A 5xx is an unhandled-input signal only. Impact (data exposure, denial of service) is not tested, and the finding text says so.
+- The verifier sends the observed value as baseline and the number 2 as the same-type control. The control value is fixed.
+- Candidate cap is 3 per scan, at 8 requests each. Concurrency is sequential within the check; rate and concurrency come from the Requester.
+- Matrix status vocabulary was not extended. POTENTIAL and REPRODUCIBLE are carried in `result_states` on the row, and the row status is OBSERVATION_ONLY.
+- The dashboard is covered through the findings API route (`/api/vf/findings`). A browser rendering test was not run.
+- Response bodies are not stored. Evidence holds status codes, exchange IDs, and the payload IDs.
+- The check is available on the profiles that already allow reflection checks (standard, deep, lab, safe-active, controlled-active). The quick profile has no active checks.
+
+**Registry counts (measured from code after this stage):** 123 classes (unchanged); core 48 (was 47); supported 34 (was 33); status MANUAL_VERIFICATION_REQUIRED 50 (was 51), PARTIALLY_IMPLEMENTED 9 (was 8), PASSIVE_ONLY 25, PLANNED 23, NOT_IMPLEMENTED 16. `can_confirm` true for: authentication_bypass, bola, configuration, open_redirect, path_traversal. `improper_input_validation` is not among them.
+
+**Reflection behaviour.** `reflection_verification.py` is unchanged. The existing reflection tests pass without modification.
+
 ## 20. Commits on `phase2-foundation` (not merged, not pushed)
 
-`e01178b` reflected input (batch 4 part 1) · `7016840` path traversal and exposed files (batch 4) · `73d0091` canary audit · `edfa469` plugin API docs · `3bec08e` auth identity probe (batch 5) · `2eabe35` endpoint correlation (batch 6) · `be85332` dashboard hardening and scanner resilience (batch 7) · `2923a7d` central class selection (batch 8 prep) · `b22cf49` assessment agent (batch 8) · `d1f6918` assessment lifecycle, approval gate, dashboard view (batch 9) · `da9840b` report for batch 9 · `a716d0f` CWE catalogue import (intelligence part 1) · `e6a21b0` report for the CWE stage · `dce5f4a` approval race fix · `1bed0cb` payload research engine slice · `6d34c43` report for the slice · `61cf488` awaitable sender and live JSON adapter (batch 11 follow-up).
+`e01178b` reflected input (batch 4 part 1) · `7016840` path traversal and exposed files (batch 4) · `73d0091` canary audit · `edfa469` plugin API docs · `3bec08e` auth identity probe (batch 5) · `2eabe35` endpoint correlation (batch 6) · `be85332` dashboard hardening and scanner resilience (batch 7) · `2923a7d` central class selection (batch 8 prep) · `b22cf49` assessment agent (batch 8) · `d1f6918` assessment lifecycle, approval gate, dashboard view (batch 9) · `da9840b` report for batch 9 · `a716d0f` CWE catalogue import (intelligence part 1) · `e6a21b0` report for the CWE stage · `dce5f4a` approval race fix · `1bed0cb` payload research engine slice · `6d34c43` report for the slice · `61cf488` awaitable sender and live JSON adapter (batch 11 follow-up) · `4ebdf11` report for batch 11 follow-up · `a0f70e3` JSON discovery, repeat probe, request URL · `ddb6e5a` JSON check integrated under improper_input_validation · `aca6a46` integration tests.
