@@ -24,6 +24,7 @@ Differential and stability modes (all deterministic; counters, not random number
 import datetime
 import html
 import json
+import random
 import threading
 import time
 import unicodedata
@@ -33,15 +34,22 @@ from urllib.parse import parse_qs, urlsplit
 
 MODES = {"vulnerable", "patched", "always500", "flaky-once",
          "dynamic", "intermittent-baseline", "drift-shape", "redirect-on-error", "partial-shape",
-         "auth-gated", "slow", "header-drift"}
+         "auth-gated", "slow", "header-drift",
+         # Randomized behaviour. Each uses a seeded generator when `seed` is given, and the operating system's
+         # entropy (random.SystemRandom) when it is not, so unseeded runs really differ.
+         "randomized", "intermittent-random", "variable-size",
+         # Timing behaviour. Durations come from the server side only.
+         "timing-leak", "timing-noise"}
+INTERMITTENT_503_PROBABILITY = 0.3
 CSP = "default-src 'self'"
 
 
-def create_research_server(mode: str, port: int = 0):
+def create_research_server(mode: str, port: int = 0, seed=None):
     if mode not in MODES:
         raise ValueError(mode)
     counters = {"unexpected": 0, "valid": 0}
     lock = threading.Lock()
+    rng = random.Random(seed) if seed is not None else random.SystemRandom()
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):  # keep test output quiet
@@ -88,6 +96,14 @@ def create_research_server(mode: str, port: int = 0):
             raw = self.rfile.read(length).decode("utf-8", "replace")
             if parts.path != "/api/item":
                 return self._send(404, "text/plain", "not found")
+            if mode == "timing-noise":
+                with lock:
+                    delay = rng.uniform(0.0, 0.06)
+                time.sleep(delay)                      # symmetric server-side jitter, all requests
+            if mode == "timing-leak":
+                with lock:
+                    delay = rng.uniform(0.0, 0.004)
+                time.sleep(delay)                      # small jitter on every request
             if mode == "always500":
                 return self._send(500, "application/json", '{"error":"internal"}')
             if mode == "auth-gated" and self.headers.get("X-Lab-Auth") != "lab-token":
@@ -101,10 +117,24 @@ def create_research_server(mode: str, port: int = 0):
             with lock:
                 counters["valid"] += 1
                 n = counters["valid"]
+                roll = rng.random()
             if mode == "intermittent-baseline" and n % 2 == 0:
+                return self._send(503, "application/json", '{"error":"busy"}')
+            if mode == "intermittent-random" and roll < INTERMITTENT_503_PROBABILITY:
                 return self._send(503, "application/json", '{"error":"busy"}')
             body = {"item": value}
             extra = {}
+            if mode == "randomized":
+                with lock:
+                    ident = uuid.UUID(int=rng.getrandbits(128), version=4)
+                    score = rng.random()
+                    items = [rng.randint(0, 999) for _ in range(rng.randint(1, 6))]
+                body.update({"id": str(ident), "score": round(score, 6), "items": items,
+                             "at": datetime.datetime.now(datetime.timezone.utc).isoformat()})
+            if mode == "variable-size":
+                with lock:
+                    pad = "x" * rng.randint(0, 400)
+                body["pad"] = pad
             if mode == "dynamic":
                 body.update({"seq": n, "at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
                              "req": str(uuid.uuid4())})
@@ -130,6 +160,11 @@ def create_research_server(mode: str, port: int = 0):
                 return self._send(302, "text/plain", "", {"Location": "/login"})
             if mode == "slow":
                 time.sleep(1.5)
+                return self._send(500, "application/json", '{"error":"internal"}')
+            if mode == "timing-leak":
+                time.sleep(0.25)                       # the unexpected-type path is slow (the leak)
+                return self._send(500, "application/json", '{"error":"internal"}')
+            if mode == "timing-noise":
                 return self._send(500, "application/json", '{"error":"internal"}')
             if mode == "header-drift":
                 return self._send(400, "application/json", '{"error":"id must be a number"}')

@@ -1,8 +1,11 @@
 """Differential comparison of HTTP responses. Pure functions: no network I/O, no verdicts.
 
 What is stored (privacy):
-  * Digests only, keyed with a per-process random key (HMAC-SHA256). The key is never stored, so a digest
-    cannot be reversed by guessing short values, and digests are comparable only within one process run.
+  * Digests only, keyed with HMAC-SHA256 under a key derived from the persistent evidence keyring
+    (research/keyring.py). The key is never stored in evidence, so a digest cannot be reversed by guessing short
+    values. Digests are comparable across processes that share the keyring, and every fingerprint records the
+    key id it was made under. Fingerprints made under different key ids are not comparable.
+    Without a keyring, a per-process random key is used and fingerprints are marked `digest_key_id: None`.
   * JSON paths and value types (keys are server-supplied structure; values are never stored).
   * Status codes, content-type (media type only), body length, and a bounded redirect summary
     (status sequence, host-change flags, destination digests). Response bodies are never stored.
@@ -36,20 +39,39 @@ SECURITY_HEADERS = (
     "www-authenticate", "location", "set-cookie",
 )
 
-_KEY = secrets.token_bytes(32)   # per process; never stored or logged
+_KEY = secrets.token_bytes(32)   # per process fallback; never stored or logged
+_KEY_ID: Optional[str] = None     # set only when a persistent keyring key is in use
 
 
 def set_digest_key_for_tests(key: bytes) -> None:
     """Test hook: fix the digest key so tests can build fingerprints in different processes."""
-    global _KEY
+    global _KEY, _KEY_ID
     _KEY = bytes(key)
+    _KEY_ID = None
+
+
+def use_keyring(doc: Dict[str, Any], kid: Optional[str] = None) -> str:
+    """Key digests with the keyring's active (or named) key. Returns the key id used."""
+    global _KEY, _KEY_ID
+    from .keyring import digest_key
+    key, used = digest_key(doc, kid)
+    _KEY, _KEY_ID = key, used
+    return used
+
+
+def digest_key_id() -> Optional[str]:
+    return _KEY_ID
 
 
 def mac(text: str) -> str:
     return hmac.new(_KEY, str(text).encode("utf-8", "replace"), hashlib.sha256).hexdigest()[:16]
 
 
-_TOKEN = re.compile(r"(?i)\b(?:csrf|nonce|token|session|auth)[\"'=:\s]+[A-Za-z0-9_\-]{8,}")
+# Credential-like values. The value charset includes = . + / so that `sess=...`, base64 and JWT-shaped values are
+# covered; the keyword list covers common session and token names. A change in any matched value is reported as
+# TOKEN_LIKE_VALUE_CHANGED (security-relevant) through token_digest, whether or not normalization hides it.
+_TOKEN = re.compile(r"(?i)\b(?:csrf|nonce|token|session|sess|sid|auth|jwt|bearer|secret|api[_-]?key|access[_-]?token)"
+                    r"[\"'=:\s]+[A-Za-z0-9_\-.=+/]{8,}")
 _NOISE = (
     (re.compile(r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b"), "<uuid>"),
     (re.compile(r"\b\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?"), "<timestamp>"),
@@ -141,6 +163,7 @@ def fingerprint(status: int, content_type: str, body: str, headers: Optional[Dic
     normalized = normalize_text(text)
     return {
         "status": int(status or 0),
+        "digest_key_id": _KEY_ID,
         "content_type": str(content_type or "").split(";")[0].strip().lower(),
         "body_length": len(text.encode("utf-8", "replace")),
         "raw_digest": mac(text),
@@ -169,6 +192,12 @@ def compare(a: Dict[str, Any], b: Dict[str, Any], dynamic_paths: Iterable[str] =
     """
     dyn = set(dynamic_paths)
     diffs: List[Dict[str, Any]] = []
+    ka, kb = a.get("digest_key_id"), b.get("digest_key_id")
+    if ka is not None and kb is not None and ka != kb:
+        # Digests under different keys cannot be compared: equal-looking results would be meaningless.
+        return {"comparable": False, "reason": f"digests were made under different key ids ({ka} vs {kb})",
+                "differences": [], "status": {"baseline": a.get("status"), "other": b.get("status"),
+                                              "equal": a.get("status") == b.get("status")}}
 
     if a.get("status") != b.get("status"):
         diffs.append(_diff("STATUS_CHANGED", True, f"{a.get('status')} -> {b.get('status')}"))
@@ -226,6 +255,7 @@ def compare(a: Dict[str, Any], b: Dict[str, Any], dynamic_paths: Iterable[str] =
         diffs.append(_diff("SET_COOKIE_PRESENCE_CHANGED", True, f"{a.get('set_cookie_present')} -> {b.get('set_cookie_present')}"))
 
     return {
+        "comparable": True,
         "status": {"baseline": a.get("status"), "other": b.get("status"), "equal": a.get("status") == b.get("status")},
         "content_type_equal": a.get("content_type") == b.get("content_type"),
         "normalized_body_equal": a.get("normalized_digest") == b.get("normalized_digest"),

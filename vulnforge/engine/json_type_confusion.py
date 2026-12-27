@@ -105,6 +105,20 @@ def _finalise(record: Dict[str, Any], finding_id: Optional[str] = None) -> None:
                                                  if d.get("security_relevant")}),
         "decision_use": "none",
     }
+    # Descriptive analyses. None of these sets a result; each carries decision_use "none".
+    runs = record.get("payload_runs") or []
+    record["summary"]["timing"] = {r.get("payload_id"): (r.get("timing") or {}).get("label", "NOT_RUN") for r in runs}
+    record["summary"]["pairwise"] = {
+        r.get("payload_id"): {
+            "status_flags": (r.get("pairwise") or {}).get("status_flags", []),
+            "dynamic_values": (r.get("pairwise") or {}).get("dynamic_values", False),
+            "differences": [{"category": d.get("category"), "classification": d.get("classification"),
+                             "pairs_with": d.get("pairs_with"), "pairs_total": d.get("pairs_total"),
+                             "security_relevant": d.get("security_relevant")}
+                            for d in (r.get("pairwise") or {}).get("differences", [])],
+        } for r in runs if r.get("pairwise")}
+    record["summary"]["inconclusive_reasons"] = [r.get("reason") for r in runs if r.get("reason")]
+    record["summary"]["probe_samples"] = int(record.get("probe_samples") or 1)
     record["layers"] = build_layers(record, finding_id=finding_id)
     record["layer_violations"] = check_layers(record)
 
