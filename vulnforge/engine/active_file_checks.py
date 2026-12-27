@@ -41,9 +41,8 @@ DOTENV_LINE_RE = re.compile(r"^[A-Z][A-Z0-9_]{1,40}=", re.M)
 
 def class_selected(ctx, class_id: str) -> bool:
     """A check runs only when its registry class is in the selected portfolio (matrix and execution agree)."""
-    from .vulnerability_registry import VULNERABILITY_CLASSES
-    test_profile = str(getattr(ctx.config, "test_profile", "full") or "full").lower()
-    return test_profile == "full" or test_profile in VULNERABILITY_CLASSES[class_id]["profiles"]
+    from .vulnerability_registry import class_in_portfolio
+    return class_in_portfolio(ctx.config, class_id)
 
 
 def _gate_error(ctx, gate: str, class_id: str) -> Optional[str]:

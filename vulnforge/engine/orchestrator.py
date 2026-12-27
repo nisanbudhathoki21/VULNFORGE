@@ -63,6 +63,8 @@ class ScanConfig:
     verbose: bool = False
     scan_id: str = ""
     store_sensitive_http: bool = False
+    # Batch 8: optional narrowing of the active portfolio (agent rounds). None means no narrowing.
+    check_classes: Optional[List[str]] = None
 
 
 @dataclass
@@ -886,10 +888,11 @@ class TestPlanningStage(Stage):
         sql_hypotheses=[h for h in ctx.hypotheses if h.category=="sql-injection-review"]
         profile=get_profile(ctx.config.profile_name)
         test_profile=getattr(ctx.config,"test_profile","full")
-        bola_selected=(test_profile=="full" or test_profile in VULNERABILITY_CLASSES["bola"]["profiles"])
-        cors_selected=(test_profile=="full" or test_profile in VULNERABILITY_CLASSES["cors"]["profiles"])
-        redirect_selected=(test_profile=="full" or test_profile in VULNERABILITY_CLASSES["open_redirect"]["profiles"])
-        sqli_selected=(test_profile=="full" or test_profile in VULNERABILITY_CLASSES["sqli"]["profiles"])
+        from .vulnerability_registry import class_in_portfolio
+        bola_selected=class_in_portfolio(ctx.config,"bola")
+        cors_selected=class_in_portfolio(ctx.config,"cors")
+        redirect_selected=class_in_portfolio(ctx.config,"open_redirect")
+        sqli_selected=class_in_portfolio(ctx.config,"sqli")
         ctx._authorization_test_specs=[]
         ctx._cors_test_specs=[]
         ctx._open_redirect_test_specs=[]
