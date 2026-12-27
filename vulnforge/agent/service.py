@@ -260,6 +260,8 @@ class AssessmentManager:
                 mem.grant_approval(assessment_id, class_id, decided_by=decided_by)
             finally:
                 mem.close()
+            # Report RUNNING before the worker starts, so callers never see a stale AWAITING_APPROVAL.
+            self._set(assessment_id, RUNNING, "")
             self._start(assessment_id)   # resumes from memory; the granted class is now allowed to run
         return self.get(assessment_id)
 

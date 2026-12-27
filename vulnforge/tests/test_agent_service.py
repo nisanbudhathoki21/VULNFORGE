@@ -84,7 +84,8 @@ def test_approval_gate_blocks_identity_probe_until_exact_phrase(manager, lab):
         manager.approve(aid, "path_traversal", approval_phrase("path_traversal"))
     assert exc.value.code == 409
     manager.approve(aid, "authentication_bypass", approval_phrase("authentication_bypass"))
-    assert _wait(manager, aid, {COMPLETED, AWAITING_APPROVAL}) == COMPLETED
+    assert manager.get(aid)["assessment"]["status"] in ("RUNNING", "COMPLETED")   # never a stale AWAITING_APPROVAL
+    assert _wait(manager, aid, {COMPLETED, AWAITING_APPROVAL, STOPPED, INTERRUPTED}) == COMPLETED
     final = manager.get(aid)
     verified = {h["class_id"]: h["status"] for h in final["hypotheses"]}
     assert verified.get("authentication_bypass") == "CONFIRMED_BY_SCANNER"
