@@ -172,7 +172,7 @@ Total registry rows: 123. Roadmap items: 121. Roadmap items mapped to existing r
 | `critical_upload_execution` | MANUAL_VERIFICATION_REQUIRED | no | no | Surface or name heuristic only; automated detection is not implemented and manual verification is required. |
 | `api_authorization` | MANUAL_VERIFICATION_REQUIRED | no | no | Surface or name heuristic only; automated detection is not implemented and manual verification is required. |
 | `sqli` | PARTIALLY_IMPLEMENTED | yes | no | SQL error-signature observation on bounded GETs; no boolean, time, union, or second-order technique. |
-| `improper_input_validation` | PARTIALLY_IMPLEMENTED | yes | no | JSON type-confusion methodology only: a numeric JSON field receives an array or object, with a same-type control and a repeat probe. A 5xx is an unhandled-input signal; it never confirms a vulnerability. State-changing fields need explicit consent. |
+| `improper_input_validation` | PARTIALLY_IMPLEMENTED | yes | no | JSON type-confusion methodology only: a numeric JSON field receives an array or object, with a same-type control and a repeat probe. Baseline stability is measured when stability_samples is above 1 (explicit opt-in for state-changing fields). Response differences are recorded descriptively and never decide a result. A 5xx is an unhandled-input signal; it never confirms a vulnerability. State-changing fields need explicit consent. |
 | `nosqli` | PASSIVE_ONLY | yes | no |  |
 | `xss` | PARTIALLY_IMPLEMENTED | yes | no |  |
 | `path_traversal` | PARTIALLY_IMPLEMENTED | yes | yes |  |

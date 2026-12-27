@@ -452,6 +452,117 @@ No copy of the Windows repository exists in this environment. The search covered
 
 **Test totals:** full suite `vulnforge/tests labs`: **451 passed, 0 failed, 1 warning** (about 3 minutes). This is 422 at `4ebdf11`, plus 21 integration tests, plus 8 differential tests.
 
+## 19d. Differential testing stage: stability, comparisons, layers, scanner integration
+
+**Status (honest labels):**
+
+| Area | Status |
+|---|---|
+| Keyed fingerprints and typed differences | implemented, tested (unit and scanner) |
+| Baseline stability (repeated identical requests) | implemented for the JSON type-confusion scanner path, opt-in for state-changing fields |
+| Evidence layers and invariants | implemented, tested; enforced on every scanner record |
+| Timing differences | **not implemented** (duration is recorded; no timing category is produced) |
+| Reflection research family | **not migrated** (kept unchanged on purpose) |
+| Dashboard presentation | existing object route and CLI pages only; **no new visual panel** |
+| Overall differential methodology | partial |
+
+**Audit (before implementation).** Reused: `Requester` (scope, budget, redirects, timeouts, exchange log), `json_candidates` (discovery and consent), the runner decision functions, the existing `differential` keys the dashboard and CLI collect, the research fixture server. Gaps found: the baseline and control were sent once per payload (duplicate state-changing sends); a single baseline sample could not show intermittent failures; fingerprints had no per-field digests, no raw-versus-normalized split (so token changes could be hidden), and no redirect or timing data; nothing separated the evidence layers.
+
+**New capabilities.**
+
+1. **Keyed fingerprints** (`vulnforge/research/differential.py`). HMAC-SHA256 with a per-process random key that is never stored; digests are comparable only within one run. Raw and normalized body digests are separate. Token-like values have their own digest, so a changed token is reported as `TOKEN_LIKE_VALUE_CHANGED` (security-relevant) and is never normalized away. Header values, cookie values, redirect destinations and response bodies are not stored.
+2. **Typed differences.** `compare()` returns categories: `STATUS_CHANGED`, `CONTENT_TYPE_CHANGED`, `REDIRECT_CHANGED`, `TOKEN_LIKE_VALUE_CHANGED`, `JSON_PATH_ADDED`, `JSON_PATH_REMOVED`, `JSON_TYPE_CHANGED`, `JSON_VALUE_CHANGED`, `DYNAMIC_FIELD_VALUE`, `DYNAMIC_PATTERN_ONLY`, `SECURITY_HEADER_CHANGED`, `SET_COOKIE_PRESENCE_CHANGED`, `SIZE_CHANGED`, `BODY_CHANGED`. Each carries `security_relevant`. That flag asks a reviewer to look. It is not a verdict.
+3. **Baseline stability** (`vulnforge/research/stability.py`). `collect()` sends `n` identical requests (1 to 4). Retries are allowed only for idempotent methods after a transport error; never after a 5xx; never for state-changing methods. `assess()` labels a request `DETERMINISTIC`, `DYNAMIC_FIELDS` (with the named JSON paths), `DYNAMIC_PATTERN_ONLY`, `STATUS_UNSTABLE`, `CONTENT_TYPE_UNSTABLE`, `REDIRECT_UNSTABLE`, `HEADER_UNSTABLE`, `SHAPE_UNSTABLE`, `TOKEN_LIKE_VALUE_UNSTABLE`, `BODY_UNSTABLE`, `INSUFFICIENT_SAMPLES` or `NOT_MEASURED`. Confidence is `MODERATE` (3 or more usable samples agreeing), `LOW` (2) or `NONE`. `HIGH` is never produced.
+4. **Shared baseline and control** (`run_json_candidate`). The baseline and control are sent once per candidate and shared by every payload. Requests per candidate: `2 x samples + 2 x payloads` (probe and repeat). Default: 6 for two payloads (was 8). Probes are **not sent** when the baseline or control is unstable, errored, or not 2xx; each payload is then INCONCLUSIVE with the reason recorded.
+5. **Evidence layers** (`vulnforge/research/layers.py`). Every scanner record carries `raw_observation`, `fingerprint`, `differential` (decision_use: none), `hypothesis`, `reproduction`, `validated_finding` and `verdict`. `check_layers()` enforces: no CONFIRMED; every unhandled result is backed by a 5xx observation; no stored response body; differentials never set a verdict. The record's `layer_violations` must be empty, and every E2E test asserts that.
+6. **Scanner option.** `json_tests` entries accept `stability_samples` (1 to 4; default 1). A value above 1 is an explicit opt-in to repeat a state-changing request. Invalid values are refused with a reason and no request.
+7. **Live adapter** (`vulnforge/research/live.py`). Passes headers, duration and redirect hops, and reads Content-Type case-insensitively.
+
+**Behaviour changes (intentional; disclosed).**
+
+- Per-candidate request count at the default is 6 (was 8). The integration tests pinned the old number; the constant moved to 6 and the expected status sequence to `[200, 200, 500, 500, 500, 500]` (vulnerable) and `[200, 200, 400, 400]` (patched). The assertions were changed to the new, verified request sequence. No assertion was weakened.
+- A probe whose baseline or control is not 2xx is no longer sent (it could not be decided). Requests saved; verdicts unchanged.
+- The verdict rule is unchanged: 5xx on a 2xx control, repeated within the run, decides REPRODUCIBLE; a single 5xx decides POTENTIAL. No threshold was changed.
+
+**Files changed (this stage).**
+
+| File | Change |
+|---|---|
+| `vulnforge/research/differential.py` | keyed digests, typed differences, token and redirect handling, dynamic-path exclusion |
+| `vulnforge/research/stability.py` (new) | sampling, retry policy, assessment labels, confidence |
+| `vulnforge/research/layers.py` (new) | evidence layers and invariant checks |
+| `vulnforge/research/runner.py` | `run_json_candidate`; `run_json_type_confusion` is now a wrapper over it; reflection code untouched |
+| `vulnforge/research/json_candidates.py` | `stability_samples` parsing and `Candidate.stability_samples` |
+| `vulnforge/research/live.py` | headers, duration, redirect hops |
+| `vulnforge/engine/json_type_confusion.py` | shared candidate path, cost by sample count, summary and layers on every record |
+| `vulnforge/engine/vulnerability_registry.py` | method description mentions stability (text only; matrix regenerated) |
+| `labs/research_fixture.py` | eight deterministic modes: dynamic, intermittent-baseline, drift-shape, redirect-on-error, partial-shape, auth-gated, slow, header-drift |
+| `vulnforge/tests/test_differential_classification.py` (new) | 18 tests |
+| `vulnforge/tests/test_stability.py` (new) | 24 tests |
+| `vulnforge/tests/test_research_stage.py` (new) | 17 tests |
+| `vulnforge/tests/test_differential_scan_e2e.py` (new) | 19 tests (scanner, store, dashboard route, CLI) |
+| `vulnforge/tests/test_json_type_confusion_integration.py` | request-count constants and expected status sequences (see above) |
+| `docs/COVERAGE_MATRIX.md` | regenerated from `render_coverage_markdown()` (one line changed) |
+
+**Commits (this stage, on `phase2-foundation`).**
+
+- `c675328` research: keyed differential fingerprints with typed, security-flagged differences
+- `8d9a231` research: baseline stability sampling and assessment
+- `c75549c` research: shared baseline and control, stability-gated probes, evidence layers
+- `296075a` scanner: stability option, layers and summary through the normal scan
+- this report commit (see final message)
+
+**Scanner execution evidence.** Live CLI run (not a test): `python -m vulnforge scan http://127.0.0.1:9120/ --lab --yes --scope scope.json --auth auth.json --db cli.db --out out --json` against the fixture in `dynamic` mode, with `stability_samples: 3`. Exit code 0. Files in `/home/user/evidence/differential/` (outside the repository): `cli_scan.json`, `cli.db`, `auth.json`, `scope.json`, `out/`.
+
+- Requests recorded: 10 POSTs: baseline 200 x3, control 200 x3, probe 500, repeat 500 (JT-01), probe 500, repeat 500 (JT-02).
+- Baseline stability: `DYNAMIC_FIELDS`, confidence `MODERATE`; named dynamic path `$.seq`.
+- Result: `REPRODUCIBLE` (status EXECUTED). Matrix row: `OBSERVATION_ONLY`.
+- Stored finding: `Repeatable server error for an unexpected JSON type`, medium, `REPRODUCED` (LIKELY). Never VERIFIED.
+- Layer violations: none. Scope denied: 0.
+
+**Dashboard verification (live HTTP).** `uvicorn vulnforge.dashboard:app` on 0.0.0.0:9060 against `cli.db` (process stopped afterwards). `GET /api/vf/scans/vf-2314738f1400/objects/differentials` returned 200 with 3 items (`layers.differential`, `payload_runs[0].differential`, `payload_runs[1].differential`). `GET .../objects/tests` returned 200, with `baseline_stability` = `DYNAMIC_FIELDS` on the JSON record. Saved as `dash_differentials.json`, `dash_tests.json` in the evidence folder. The check for `lab-token` and `Set-Cookie` in those files returned 0 matches.
+
+**Test totals.** Full suite `vulnforge/tests labs` at `296075a`+: **529 passed, 0 failed, 1 warning** (244 s). Previous stage: 451. The 78 new tests: classification 18, stability 24, stage 17, E2E 19. Targeted runs before the full run: 52, 59 and 142 passed, with the one failure in the stage file fixed.
+
+**Failures found and resolved in this stage.**
+
+- A probe error crashed the differential step (`None.get`). Fixed: no comparison is made for a probe without a usable response.
+- The runner did not populate the top-level `observations` list used by the layer checks. Fixed.
+- A shadowed duplicate `decide_type_confusion` (the old definition survived the edit). Found by pyflakes, removed.
+- A probe was sent after a failed baseline. Fixed: blocked with a reason.
+- The stability reason said "non-2xx" when the stability label was the more specific cause. Reordered.
+- A weak `or` assertion in the dynamic-field test. Replaced with exact assertions.
+- An early draft labelled a control "stable" against a different-value baseline. Removed; no stability claim is made from it.
+- Earlier-state claim corrected: the integration file's old "2 failures" do not reproduce (see 19c).
+
+**Process note.** Once, `git reset -q` (index only, no `--hard`) was used to unstage my own paths after a failed commit attempt. It did not change any file content. I will not use reset again in this repository.
+
+**Known limitations.**
+
+1. Stability is measured only on the JSON scanner path, and only when the operator opts in. The default of one sample reports `NOT_MEASURED`, because repeating a state-changing request needs consent.
+2. The repeat probe re-sends the same state-changing payload. It is a deliberate reproducibility step, not a duplicate by accident, but it is still a second state-changing request.
+3. `collect()` supports retries for idempotent methods, but no production caller uses it. It is covered only by unit tests.
+4. Differences never produce a finding or a verdict. They are recorded only.
+5. Confidence labels are rules over sample counts, not statistics. No `HIGH`.
+6. Digests use a per-process key. They cannot be verified after the process exits.
+7. JSON shape is bounded to 200 paths and 5 array items per array; truncation is flagged.
+8. "Randomized responses" are modelled with deterministic counters, not random values.
+9. Large arrays and nested structures are covered by unit tests only, not by a fixture.
+10. Authentication-dependent responses are covered only as a header-gated response. Session refresh is not modelled.
+11. The probe is compared with the control and the baseline. Repeated control observations are assessed for stability, but no pairwise difference record is produced for them. Repeated probe observations are recorded, not compared.
+12. The dashboard shows the records through the existing objects route and CLI pages (JSON). There is no new visual panel.
+13. The reflection research family does not use stability or differential analysis. Its behaviour is unchanged.
+
+**Remaining unimplemented requirements (from this brief).**
+
+- Timing-difference classification where measurement quality permits.
+- Pairwise differences for repeated control and probe observations.
+- A dashboard presentation panel for stability, confidence and inconclusive comparisons.
+- Migration of the reflection family onto the shared sampling and layer model.
+- A random-value fixture (the deterministic counter modes are used instead).
+
+This is not a production-ready claim. The differential methodology remains partial, and no further methodology has been started.
+
 ## 20. Commits on `phase2-foundation` (not merged, not pushed)
 
 `e01178b` reflected input (batch 4 part 1) · `7016840` path traversal and exposed files (batch 4) · `73d0091` canary audit · `edfa469` plugin API docs · `3bec08e` auth identity probe (batch 5) · `2eabe35` endpoint correlation (batch 6) · `be85332` dashboard hardening and scanner resilience (batch 7) · `2923a7d` central class selection (batch 8 prep) · `b22cf49` assessment agent (batch 8) · `d1f6918` assessment lifecycle, approval gate, dashboard view (batch 9) · `da9840b` report for batch 9 · `a716d0f` CWE catalogue import (intelligence part 1) · `e6a21b0` report for the CWE stage · `dce5f4a` approval race fix · `1bed0cb` payload research engine slice · `6d34c43` report for the slice · `61cf488` awaitable sender and live JSON adapter (batch 11 follow-up) · `4ebdf11` report for batch 11 follow-up · `a0f70e3` JSON discovery, repeat probe, request URL · `ddb6e5a` JSON check integrated under improper_input_validation · `aca6a46` integration tests.
