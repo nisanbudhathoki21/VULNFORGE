@@ -296,8 +296,11 @@ class Store:
                         (status,finished_at,scan_id))
 
     # ------------------------------------------------------------------
-    def save_scan(self, scan) -> None:
-        """scan is engine.orchestrator.ScanResult (kept duck-typed)."""
+    def save_scan(self, scan, sealer=None) -> None:
+        """scan is engine.orchestrator.ScanResult (kept duck-typed).
+
+        `sealer`, when given, is applied to each test record AFTER redaction, so the integrity seal covers exactly the
+        bytes that are persisted. (Sealing before redaction breaks verification: key-name redaction rewrites values.)"""
         ctx = scan.context
         from ..report.json_report import build_report_dict
         report_doc = build_report_dict(scan)
@@ -370,8 +373,11 @@ class Store:
                 con.execute("INSERT INTO application_models(scan_id,application_id,data_json) VALUES (?,?,?)",
                     (ctx.scan_id,doc["application_id"],json.dumps(redact_any(doc))))
             for test in getattr(ctx, "tests", []):
+                record = redact_any(test)
+                if sealer is not None:
+                    record = sealer(record)
                 con.execute("INSERT INTO tests(test_id,scan_id,hypothesis_id,status,data_json) VALUES (?,?,?,?,?)",
-                            (test["test_id"], ctx.scan_id, test.get("hypothesis_id"), test.get("status"), json.dumps(redact_any(test))))
+                            (test["test_id"], ctx.scan_id, test.get("hypothesis_id"), test.get("status"), json.dumps(record)))
             for f in ctx.findings:
                 for index, item in enumerate(f.evidence):
                     detail = item.to_dict()

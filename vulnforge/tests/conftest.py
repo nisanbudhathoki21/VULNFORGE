@@ -142,3 +142,14 @@ def mock_server():
     t.start()
     yield f"http://127.0.0.1:{server.server_port}"
     server.shutdown()
+
+
+@pytest.fixture(autouse=True)
+def _isolated_evidence_keyring(tmp_path_factory, monkeypatch):
+    """Every test gets its own evidence keyring. CLI scans (subprocesses inherit the environment) refuse to run
+    without one, and nothing may read or write the developer's real keyring under the home directory."""
+    from vulnforge.research import keyring as K
+    path = tmp_path_factory.mktemp("evidence-keyring") / "evidence_keyring.json"
+    K.init(str(path))
+    monkeypatch.setenv("VULNFORGE_KEYRING", str(path))
+    yield str(path)
