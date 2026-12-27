@@ -158,7 +158,7 @@ ROADMAP: List[RoadmapItem] = [
     _I("api_authentication_weakness", "API authentication weaknesses", "api", "api_authorization", "", "Unauthenticated-response observation only."),
     _I("api_authorization_weakness", "API authorization weaknesses", "api", "api_authorization", "", "Surface observation only."),
     _I("excessive_data_exposure", "Excessive data exposure", "api", "sensitive_data_exposure", "", "Passive pattern observation only."),
-    _I("improper_input_validation", "Improper input validation", "api", "", MANUAL, "Requires schema-aware negative testing."),
+    _I("improper_input_validation", "Improper input validation", "api", "improper_input_validation", "", "JSON type-confusion methodology on numeric fields only (explicit consent for state-changing methods). Schema-aware negative testing is not implemented."),
     _I("api_rate_limiting", "API rate limiting", "api", "rate_limit", "", "Passive header and status observation."),
     _I("api_schema_documentation_exposure", "API schema and documentation exposure", "api", "public_documentation", "", "Passive documentation-path observation."),
 

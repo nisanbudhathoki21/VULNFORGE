@@ -69,6 +69,52 @@ METHOD_CARDS: Dict[str, Dict[str, Any]] = {
         "permitted_methods": ["GET"], "request_cost": 2, "risk": "LOW_READ_ONLY",
         "limitations": ["Does not follow the redirect or visit the reserved marker host", "Does not prove phishing success, credential theft, or business impact"],
     },
+    "json-type-confusion": {
+        "methodology_id": "VF-METHOD-JSON-TYPE-1",
+        "title": "JSON type-confusion check for numeric body fields",
+        "objective": "Check whether a numeric JSON field answers an array or an object with a server error (5xx) while a same-type control succeeds.",
+        "rationale": "A 5xx on unexpected input suggests an unhandled exception. A same-type control shows the endpoint works. A repeat probe separates a repeatable response from a one-off. None of these proves a vulnerability.",
+        "preconditions": [
+            "Numeric JSON field from an explicit json_tests entry, a JSON-encoded HTML form with an observed numeric example, or a recorded JSON request body",
+            "Explicit authorization and an active-capable safety mode that includes the json_type_confusion gate",
+            "For POST, PUT, or PATCH: an explicit json_tests entry for the same method, URL, and field (consent)",
+        ],
+        "steps": [
+            "Send the observed or supplied numeric value (baseline)",
+            "Send a different number of the same type (same-type control)",
+            "Send an array, then an object, in the field (type-confusion probes, one per payload)",
+            "If a probe returns 5xx, repeat that probe once to test repeatability",
+        ],
+        "negative_controls": [
+            "A baseline or control that does not return 2xx makes the result INCONCLUSIVE",
+            "A probe answered with 4xx is handled input, not a signal",
+            "A 5xx that does not repeat is POTENTIAL, and is not reported as reproducible",
+            "Non-JSON content types and non-numeric fields are not tested",
+        ],
+        "expected_evidence": [
+            "Exchange IDs for baseline, control, probe, and repeat (status codes only)",
+            "Tested method, URL, field, and the candidate source",
+            "Response bodies are not stored",
+        ],
+        "stop_conditions": [
+            "Authorization scope denial",
+            "Request budget exhaustion (the check requires 8 requests per candidate and does not start a partial run)",
+            "Cancellation or the scan stop flag",
+        ],
+        "permitted_methods": ["POST", "PUT", "PATCH"],
+        "request_cost": 8,
+        "risk": "STATE_CHANGING_EXPLICIT_CONSENT",
+        "manual_verification_workflow": (
+            "For state-changing fields without consent: in an isolated lab copy with disposable data, send the same "
+            "JSON with an array and an object in the field, check the server logs for an exception, and confirm no "
+            "data changed. Record the result as manual evidence. Never run this on production data."),
+        "limitations": [
+            "A 5xx is an unhandled-input signal only; impact such as data exposure or denial of service is not tested",
+            "Only top-level numeric JSON fields are tested; nested fields, arrays, and enums are not",
+            "Discovery does not read JSON field names from scripts, and OpenAPI request-body schemas are not parsed",
+            "Result states are never CONFIRMED; the class cannot confirm",
+        ],
+    },
     "reflected-input-validation": {
         "methodology_id": "VF-METHOD-REFLECT-1",
         "title": "Inert reflected-input check for observed search parameters",

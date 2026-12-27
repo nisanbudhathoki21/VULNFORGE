@@ -1052,6 +1052,7 @@ class ControlledTestingStage(Stage):
             from .open_redirect_verification import execute_open_redirect_tests
             from .sql_injection_verification import execute_sql_injection_tests
             from .reflection_verification import execute_reflection_tests
+            from .json_type_confusion import execute_json_type_confusion_tests
             from .active_file_checks import execute_traversal_tests, execute_exposure_probes
             from .auth_session_checks import execute_identity_probes
             await execute_authorization_tests(ctx)
@@ -1059,6 +1060,7 @@ class ControlledTestingStage(Stage):
             await execute_open_redirect_tests(ctx)
             await execute_sql_injection_tests(ctx)
             await execute_reflection_tests(ctx)
+            await execute_json_type_confusion_tests(ctx)
             await execute_traversal_tests(ctx)
             await execute_exposure_probes(ctx)
             await execute_identity_probes(ctx)
@@ -1078,6 +1080,7 @@ class VerificationStage(Stage):
         from .open_redirect_verification import verify_open_redirect_tests
         from .sql_injection_verification import verify_sql_injection_tests
         from .reflection_verification import verify_reflection_tests
+        from .json_type_confusion import verify_json_type_confusion_tests
         from .active_file_checks import verify_file_checks
         from .auth_session_checks import verify_identity_checks
         verify_authorization_tests(ctx)
@@ -1085,6 +1088,7 @@ class VerificationStage(Stage):
         verify_open_redirect_tests(ctx)
         verify_sql_injection_tests(ctx)
         verify_reflection_tests(ctx)
+        verify_json_type_confusion_tests(ctx)
         verify_file_checks(ctx)
         verify_identity_checks(ctx)
         from .vulnerability_registry import build_vulnerability_matrix

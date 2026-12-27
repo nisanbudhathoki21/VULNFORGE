@@ -21,12 +21,15 @@ CORE_IDS = {
     "error_disclosure", "security_headers", "configuration", "websocket_sse", "version_disclosure",
     "technology_disclosure", "metadata_disclosure", "minor_cookie", "minor_header", "public_documentation",
     "non_sensitive_configuration",
+    # Promoted from the manual roadmap in the JSON type-confusion stage. This is the existing input-validation
+    # class; JSON type confusion is its methodology, not a new class.
+    "improper_input_validation",
 }
 
 
-def test_core_registry_has_exactly_the_47_original_classes():
+def test_core_registry_has_exactly_the_47_original_classes_plus_input_validation():
     core = {k for k, v in VULNERABILITY_CLASSES.items() if v["registry_source"] == "core"}
-    assert core == CORE_IDS and len(core) == 47
+    assert core == CORE_IDS and len(core) == 48
 
 
 def test_every_class_has_a_recognized_implementation_status():
@@ -42,8 +45,9 @@ def test_supported_flag_is_derived_from_status_only():
 def test_no_blanket_support_remains():
     counts = Counter(row["implementation_status"] for row in VULNERABILITY_CLASSES.values())
     # bola, cors, open_redirect, sqli, xss (LIKELY-only), path_traversal, configuration (signature-verified),
-    # and authentication_bypass (identity-override probe, Batch 5)
-    assert counts["PARTIALLY_IMPLEMENTED"] == 8
+    # authentication_bypass (identity-override probe, Batch 5), and improper_input_validation (JSON type-confusion
+    # methodology: POTENTIAL/REPRODUCIBLE only, never confirmable)
+    assert counts["PARTIALLY_IMPLEMENTED"] == 9
     assert counts["MANUAL_VERIFICATION_REQUIRED"] >= 15  # name/path heuristics only
     assert not any(v["supported"] for k, v in VULNERABILITY_CLASSES.items()
                    if v["implementation_status"] == "MANUAL_VERIFICATION_REQUIRED")

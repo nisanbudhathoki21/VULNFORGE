@@ -19,13 +19,13 @@ Do not edit by hand: `vulnforge/tests/test_coverage_registry.py` fails if this f
 | Status | Rows |
 |---|---:|
 | IMPLEMENTED | 0 |
-| PARTIALLY_IMPLEMENTED | 8 |
+| PARTIALLY_IMPLEMENTED | 9 |
 | PASSIVE_ONLY | 25 |
-| MANUAL_VERIFICATION_REQUIRED | 51 |
+| MANUAL_VERIFICATION_REQUIRED | 50 |
 | PLANNED | 23 |
 | NOT_IMPLEMENTED | 16 |
 
-Total registry rows: 123. Roadmap items: 121. Roadmap items mapped to existing rows: 45.
+Total registry rows: 123. Roadmap items: 121. Roadmap items mapped to existing rows: 46.
 
 ## Roadmap coverage
 
@@ -135,7 +135,7 @@ Total registry rows: 123. Roadmap items: 121. Roadmap items mapped to existing r
 | api | API authentication weaknesses | MANUAL_VERIFICATION_REQUIRED | `api_authorization` | Unauthenticated-response observation only. |
 | api | API authorization weaknesses | MANUAL_VERIFICATION_REQUIRED | `api_authorization` | Surface observation only. |
 | api | Excessive data exposure | PASSIVE_ONLY | `sensitive_data_exposure` | Passive pattern observation only. |
-| api | Improper input validation | MANUAL_VERIFICATION_REQUIRED | (new row) | Requires schema-aware negative testing. |
+| api | Improper input validation | PARTIALLY_IMPLEMENTED | `improper_input_validation` | JSON type-confusion methodology on numeric fields only (explicit consent for state-changing methods). Schema-aware negative testing is not implemented. |
 | api | API rate limiting | PASSIVE_ONLY | `rate_limit` | Passive header and status observation. |
 | api | API schema and documentation exposure | PASSIVE_ONLY | `public_documentation` | Passive documentation-path observation. |
 | information_disclosure | Exposed backup files | PLANNED | (new row) | Read-only GET probes with negative control planned. |
@@ -172,6 +172,7 @@ Total registry rows: 123. Roadmap items: 121. Roadmap items mapped to existing r
 | `critical_upload_execution` | MANUAL_VERIFICATION_REQUIRED | no | no | Surface or name heuristic only; automated detection is not implemented and manual verification is required. |
 | `api_authorization` | MANUAL_VERIFICATION_REQUIRED | no | no | Surface or name heuristic only; automated detection is not implemented and manual verification is required. |
 | `sqli` | PARTIALLY_IMPLEMENTED | yes | no | SQL error-signature observation on bounded GETs; no boolean, time, union, or second-order technique. |
+| `improper_input_validation` | PARTIALLY_IMPLEMENTED | yes | no | JSON type-confusion methodology only: a numeric JSON field receives an array or object, with a same-type control and a repeat probe. A 5xx is an unhandled-input signal; it never confirms a vulnerability. State-changing fields need explicit consent. |
 | `nosqli` | PASSIVE_ONLY | yes | no |  |
 | `xss` | PARTIALLY_IMPLEMENTED | yes | no |  |
 | `path_traversal` | PARTIALLY_IMPLEMENTED | yes | yes |  |
