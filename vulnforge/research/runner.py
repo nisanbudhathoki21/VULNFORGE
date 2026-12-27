@@ -7,7 +7,7 @@ Results never exceed LIKELY. Nothing here produces VERIFIED: no browser executio
 """
 from __future__ import annotations
 
-import json
+import inspect
 import time
 import uuid
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -15,7 +15,7 @@ from urllib.parse import parse_qsl, urlsplit, urlunsplit
 
 from .corpus import FAMILIES, Payload, Variant, generate_variants
 
-Sender = Callable[[str, str, Dict[str, str], Optional[bytes]], Dict[str, Any]]
+Sender = Callable[[str, str, Dict[str, str], Optional[bytes]], Any]   # may return a dict or an awaitable dict
 
 RESULT_LIKELY = "LIKELY"
 RESULT_LIKELY_UNHANDLED = "LIKELY_UNHANDLED_INPUT"
@@ -104,19 +104,26 @@ def decide_type_confusion(baseline: Dict[str, Any], control: Dict[str, Any], pro
 
 
 # ---------------------------------------------------------------- execution
-def run_reflected_markup(send: Sender, url: str, parameter: str, payload: Payload, *, budget: int = 6,
-                         canary: Optional[str] = None) -> Dict[str, Any]:
+async def _send(send: Sender, method: str, url: str, headers: Dict[str, str], body: Optional[bytes]) -> Dict[str, Any]:
+    result = send(method, url, headers, body)
+    if inspect.isawaitable(result):
+        result = await result
+    return result
+
+
+async def run_reflected_markup(send: Sender, url: str, parameter: str, payload: Payload, *, budget: int = 6,
+                               canary: Optional[str] = None) -> Dict[str, Any]:
     marker = canary or ("vfr" + uuid.uuid4().hex[:10])
     variants = generate_variants(payload)
     max_probes = max(0, budget - 1)
     record = _record("reflected-markup", payload, url, parameter)
     control_url = _replace_param(url, parameter, marker)
-    control = send("GET", control_url, {}, None)
+    control = await _send(send, "GET", control_url, {}, None)
     record["observations"].append(_observe("plain-canary-control", "control", control, marker, ()))
     probes = []
     for variant in variants[:max_probes]:
         probe_url = _replace_param(url, parameter, marker + variant.value)
-        exchange = send("GET", probe_url, {}, None)
+        exchange = await _send(send, "GET", probe_url, {}, None)
         markers = _RAW_MARKERS.get(variant.variant_id, ())
         obs = _observe("markup-probe", variant.variant_id, exchange, marker, markers)
         record["observations"].append(obs)
@@ -130,8 +137,8 @@ def run_reflected_markup(send: Sender, url: str, parameter: str, payload: Payloa
     return record
 
 
-def run_json_type_confusion(send: Sender, url: str, parameter: str, baseline_value: str, payload: Payload,
-                            *, control_value: str = "2", budget: int = 4) -> Dict[str, Any]:
+async def run_json_type_confusion(send: Sender, url: str, parameter: str, baseline_value: str, payload: Payload,
+                                  *, control_value: str = "2", budget: int = 4) -> Dict[str, Any]:
     """Baseline, same-type control, then the type-confusion payload. The body is a JSON object with one field."""
     record = _record("json-type-confusion", payload, url, parameter)
     headers = {"Content-Type": "application/json", "Accept": "application/json"}
@@ -139,9 +146,9 @@ def run_json_type_confusion(send: Sender, url: str, parameter: str, baseline_val
     def body(raw_json_value: str) -> bytes:
         return ('{"' + parameter + '": ' + raw_json_value + '}').encode("utf-8")
 
-    baseline = send("POST", url, headers, body(baseline_value))
-    control = send("POST", url, headers, body(control_value))
-    probe = send("POST", url, headers, body(payload.base_value))
+    baseline = await _send(send, "POST", url, headers, body(baseline_value))
+    control = await _send(send, "POST", url, headers, body(control_value))
+    probe = await _send(send, "POST", url, headers, body(payload.base_value))
     b = _observe("baseline", "baseline", baseline, "", ())
     c = _observe("same-type-control", "control", control, "", ())
     p = _observe("type-confusion-probe", payload.payload_id, probe, "", ())

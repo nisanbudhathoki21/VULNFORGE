@@ -3,6 +3,7 @@
 Positive, negative and ambiguous cases run against loopback fixtures (labs/research_fixture.py).
 The sender used here refuses any non-loopback URL.
 """
+import asyncio
 import json
 import urllib.error
 import urllib.request
@@ -15,6 +16,11 @@ from vulnforge.research import runner as R
 from vulnforge.research import selection as S
 from vulnforge.research.corpus import (EXECUTABLE_FAMILIES, FAMILIES, Payload, PROVENANCE, SAFETY_LOW,
                                         generate_variants)
+
+
+def _run(fn, *args, **kwargs):
+    """The runner is async (it awaits an awaitable sender). Tests use a sync sender through this helper."""
+    return asyncio.run(fn(*args, **kwargs))
 
 
 def make_sender(log):
@@ -138,7 +144,7 @@ def test_type_confusion_decision_branches():
 # ---------------------------------------------------------------- fixture execution (positive, negative, ambiguous)
 def test_reflection_vulnerable_fixture_is_likely_with_raw_identity_or_normalized_variant(servers):
     log = []
-    rec = R.run_reflected_markup(make_sender(log), servers("vulnerable") + "/search?q=start",
+    rec = _run(R.run_reflected_markup, make_sender(log), servers("vulnerable") + "/search?q=start",
                                  "q", FAMILIES["reflected-markup"][0], budget=6)
     assert rec["result"] == "LIKELY"
     assert rec["matched_variant"] == "RM-01/identity"
@@ -147,7 +153,7 @@ def test_reflection_vulnerable_fixture_is_likely_with_raw_identity_or_normalized
 
 def test_reflection_patched_fixture_is_not_reproduced_and_shows_encoding(servers):
     log = []
-    rec = R.run_reflected_markup(make_sender(log), servers("patched") + "/search?q=start",
+    rec = _run(R.run_reflected_markup, make_sender(log), servers("patched") + "/search?q=start",
                                  "q", FAMILIES["reflected-markup"][0], budget=6)
     assert rec["result"] == "NOT_REPRODUCED"
     probes = rec["observations"][1:]
@@ -156,16 +162,16 @@ def test_reflection_patched_fixture_is_not_reproduced_and_shows_encoding(servers
 
 
 def test_reflection_not_reproduced_when_parameter_is_ignored_or_not_html(servers):
-    rec = R.run_reflected_markup(make_sender([]), servers("vulnerable") + "/plain?q=start", "q",
+    rec = _run(R.run_reflected_markup, make_sender([]), servers("vulnerable") + "/plain?q=start", "q",
                                  FAMILIES["reflected-markup"][0])
     assert rec["result"] == "NOT_REPRODUCED"
-    rec2 = R.run_reflected_markup(make_sender([]), servers("vulnerable") + "/echo-json?q=start", "q",
+    rec2 = _run(R.run_reflected_markup, make_sender([]), servers("vulnerable") + "/echo-json?q=start", "q",
                                   FAMILIES["reflected-markup"][0])
     assert rec2["result"] == "NOT_REPRODUCED"    # reflected, but not into an HTML context
 
 
 def test_reflection_ambiguous_always_500_is_inconclusive(servers):
-    rec = R.run_reflected_markup(make_sender([]), servers("always500") + "/search?q=start", "q",
+    rec = _run(R.run_reflected_markup, make_sender([]), servers("always500") + "/search?q=start", "q",
                                  FAMILIES["reflected-markup"][0])
     assert rec["result"] == "INCONCLUSIVE"
 
@@ -173,7 +179,7 @@ def test_reflection_ambiguous_always_500_is_inconclusive(servers):
 def test_type_confusion_vulnerable_fixture_is_likely_unhandled_for_both_payloads(servers):
     base = servers("vulnerable") + "/api/item"
     for payload in FAMILIES["json-type-confusion"]:
-        rec = R.run_json_type_confusion(make_sender([]), base, "id", "1", payload)
+        rec = _run(R.run_json_type_confusion, make_sender([]), base, "id", "1", payload)
         assert rec["result"] == "LIKELY_UNHANDLED_INPUT", payload.payload_id
         assert rec["observations"][0]["status"] == 200
         assert rec["observations"][2]["status"] == 500
@@ -182,13 +188,13 @@ def test_type_confusion_vulnerable_fixture_is_likely_unhandled_for_both_payloads
 def test_type_confusion_patched_fixture_is_handled(servers):
     base = servers("patched") + "/api/item"
     for payload in FAMILIES["json-type-confusion"]:
-        rec = R.run_json_type_confusion(make_sender([]), base, "id", "1", payload)
+        rec = _run(R.run_json_type_confusion, make_sender([]), base, "id", "1", payload)
         assert rec["result"] == "NOT_REPRODUCED", payload.payload_id
         assert rec["observations"][2]["status"] == 400
 
 
 def test_type_confusion_ambiguous_always_500_is_inconclusive(servers):
-    rec = R.run_json_type_confusion(make_sender([]), servers("always500") + "/api/item", "id", "1",
+    rec = _run(R.run_json_type_confusion, make_sender([]), servers("always500") + "/api/item", "id", "1",
                                     FAMILIES["json-type-confusion"][0])
     assert rec["result"] == "INCONCLUSIVE"
 
@@ -196,7 +202,7 @@ def test_type_confusion_ambiguous_always_500_is_inconclusive(servers):
 # ---------------------------------------------------------------- budgets and evidence hygiene
 def test_budget_limits_requests_and_reports_unsent_variants(servers):
     log = []
-    rec = R.run_reflected_markup(make_sender(log), servers("vulnerable") + "/search?q=start", "q",
+    rec = _run(R.run_reflected_markup, make_sender(log), servers("vulnerable") + "/search?q=start", "q",
                                  FAMILIES["reflected-markup"][0], budget=2)
     assert len(log) == 2                       # control plus one probe
     assert rec["budget"]["used"] == 2
@@ -204,7 +210,7 @@ def test_budget_limits_requests_and_reports_unsent_variants(servers):
 
 
 def test_records_never_store_response_bodies(servers):
-    rec = R.run_reflected_markup(make_sender([]), servers("vulnerable") + "/search?q=start", "q",
+    rec = _run(R.run_reflected_markup, make_sender([]), servers("vulnerable") + "/search?q=start", "q",
                                  FAMILIES["reflected-markup"][0])
     text = json.dumps(rec)
     assert "Results for" not in text
