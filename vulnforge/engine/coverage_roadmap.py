@@ -78,8 +78,8 @@ ROADMAP: List[RoadmapItem] = [
     _I("http_parameter_pollution", "HTTP parameter pollution", "access_control", "", PLANNED, "Duplicate-parameter differential GET planned."),
 
     # C. Client-side
-    _I("reflected_xss", "Reflected XSS", "client_side", "", PLANNED, "Canary context analysis planned; passive reflection heuristic is under xss."),
-    _I("xss", "Cross-site scripting (reflection heuristic)", "client_side", "xss", "", "Passive reflection observation only."),
+    _I("reflected_xss", "Reflected XSS", "client_side", "xss", "", "Inert canary plus markup probe on observed search parameters: LIKELY at most. No script is sent; no browser execution."),
+    _I("xss", "Cross-site scripting (reflection heuristic)", "client_side", "xss", "", "Inert reflection check (bounded, GET only). Passive reflection observation also contributes."),
     _I("stored_xss", "Stored XSS", "client_side", "", MANUAL, "Requires a state-changing write and later render; manual."),
     _I("dom_xss", "DOM-based XSS", "client_side", "dom_xss", "", "Passive static sink-pattern observation."),
     _I("csrf", "Cross-site request forgery", "client_side", "csrf", "", "Passive form token inspection."),

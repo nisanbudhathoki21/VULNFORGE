@@ -19,13 +19,13 @@ Do not edit by hand: `vulnforge/tests/test_coverage_registry.py` fails if this f
 | Status | Rows |
 |---|---:|
 | IMPLEMENTED | 0 |
-| PARTIALLY_IMPLEMENTED | 4 |
-| PASSIVE_ONLY | 28 |
+| PARTIALLY_IMPLEMENTED | 5 |
+| PASSIVE_ONLY | 27 |
 | MANUAL_VERIFICATION_REQUIRED | 52 |
-| PLANNED | 24 |
+| PLANNED | 23 |
 | NOT_IMPLEMENTED | 16 |
 
-Total registry rows: 124. Roadmap items: 121. Roadmap items mapped to existing rows: 44.
+Total registry rows: 123. Roadmap items: 121. Roadmap items mapped to existing rows: 45.
 
 ## Roadmap coverage
 
@@ -65,8 +65,8 @@ Total registry rows: 124. Roadmap items: 121. Roadmap items mapped to existing r
 | access_control | Remote file inclusion | NOT_IMPLEMENTED | (new row) | Requires an attacker-controlled remote resource; excluded. |
 | access_control | Multi-tenant isolation failures | MANUAL_VERIFICATION_REQUIRED | `cross_tenant_access` | Surface inventory only. |
 | access_control | HTTP parameter pollution | PLANNED | (new row) | Duplicate-parameter differential GET planned. |
-| client_side | Reflected XSS | PLANNED | (new row) | Canary context analysis planned; passive reflection heuristic is under xss. |
-| client_side | Cross-site scripting (reflection heuristic) | PASSIVE_ONLY | `xss` | Passive reflection observation only. |
+| client_side | Reflected XSS | PARTIALLY_IMPLEMENTED | `xss` | Inert canary plus markup probe on observed search parameters: LIKELY at most. No script is sent; no browser execution. |
+| client_side | Cross-site scripting (reflection heuristic) | PARTIALLY_IMPLEMENTED | `xss` | Inert reflection check (bounded, GET only). Passive reflection observation also contributes. |
 | client_side | Stored XSS | MANUAL_VERIFICATION_REQUIRED | (new row) | Requires a state-changing write and later render; manual. |
 | client_side | DOM-based XSS | PASSIVE_ONLY | `dom_xss` | Passive static sink-pattern observation. |
 | client_side | Cross-site request forgery | PASSIVE_ONLY | `csrf` | Passive form token inspection. |
@@ -173,7 +173,7 @@ Total registry rows: 124. Roadmap items: 121. Roadmap items mapped to existing r
 | `api_authorization` | MANUAL_VERIFICATION_REQUIRED | no | no | Surface or name heuristic only; automated detection is not implemented and manual verification is required. |
 | `sqli` | PARTIALLY_IMPLEMENTED | yes | no | SQL error-signature observation on bounded GETs; no boolean, time, union, or second-order technique. |
 | `nosqli` | PASSIVE_ONLY | yes | no |  |
-| `xss` | PASSIVE_ONLY | yes | no |  |
+| `xss` | PARTIALLY_IMPLEMENTED | yes | no |  |
 | `path_traversal` | PASSIVE_ONLY | yes | no |  |
 | `file_upload` | MANUAL_VERIFICATION_REQUIRED | no | no | Surface or name heuristic only; automated detection is not implemented and manual verification is required. |
 | `xxe` | PASSIVE_ONLY | yes | no |  |

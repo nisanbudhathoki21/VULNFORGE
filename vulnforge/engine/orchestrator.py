@@ -1048,10 +1048,12 @@ class ControlledTestingStage(Stage):
             from .cors_verification import execute_cors_tests
             from .open_redirect_verification import execute_open_redirect_tests
             from .sql_injection_verification import execute_sql_injection_tests
+            from .reflection_verification import execute_reflection_tests
             await execute_authorization_tests(ctx)
             await execute_cors_tests(ctx)
             await execute_open_redirect_tests(ctx)
             await execute_sql_injection_tests(ctx)
+            await execute_reflection_tests(ctx)
             from .workflow_execution import execute_read_only_workflows
             from .browser_workflow import execute_browser_workflows
             await execute_read_only_workflows(ctx)
@@ -1067,10 +1069,12 @@ class VerificationStage(Stage):
         from .cors_verification import verify_cors_tests
         from .open_redirect_verification import verify_open_redirect_tests
         from .sql_injection_verification import verify_sql_injection_tests
+        from .reflection_verification import verify_reflection_tests
         verify_authorization_tests(ctx)
         verify_cors_tests(ctx)
         verify_open_redirect_tests(ctx)
         verify_sql_injection_tests(ctx)
+        verify_reflection_tests(ctx)
         from .vulnerability_registry import build_vulnerability_matrix
         ctx.vulnerability_matrix=build_vulnerability_matrix(ctx,getattr(ctx.config,"test_profile","full"))
         ctx.emit("stage",f"Verification: {sum(1 for f in ctx.findings if f.status=='VERIFIED')} proof-backed verified finding(s)")

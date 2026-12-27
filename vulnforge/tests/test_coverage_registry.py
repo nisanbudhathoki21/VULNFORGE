@@ -41,7 +41,7 @@ def test_supported_flag_is_derived_from_status_only():
 
 def test_no_blanket_support_remains():
     counts = Counter(row["implementation_status"] for row in VULNERABILITY_CLASSES.values())
-    assert counts["PARTIALLY_IMPLEMENTED"] == 4          # bola, cors, open_redirect, sqli
+    assert counts["PARTIALLY_IMPLEMENTED"] == 5          # bola, cors, open_redirect, sqli, xss (Batch 4: LIKELY-only)
     assert counts["MANUAL_VERIFICATION_REQUIRED"] >= 15  # name/path heuristics only
     assert not any(v["supported"] for k, v in VULNERABILITY_CLASSES.items()
                    if v["implementation_status"] == "MANUAL_VERIFICATION_REQUIRED")
@@ -76,7 +76,8 @@ def test_roadmap_items_appear_once_and_unmapped_items_are_registry_rows():
 def test_roadmap_status_follows_mapping():
     assert roadmap_status_for("idor") == VULNERABILITY_CLASSES["bola"]["implementation_status"] == "PARTIALLY_IMPLEMENTED"
     assert roadmap_status_for("blind_ssrf") == "NOT_IMPLEMENTED"
-    assert roadmap_status_for("reflected_xss") == "PLANNED"
+    # Batch 4: reflected_xss is mapped to the xss class, so it inherits xss status (partial, LIKELY-only).
+    assert roadmap_status_for("reflected_xss") == VULNERABILITY_CLASSES["xss"]["implementation_status"] == "PARTIALLY_IMPLEMENTED"
 
 
 def test_prompt_families_are_all_represented():
@@ -95,7 +96,9 @@ def test_matrix_rows_carry_implementation_status_and_honest_labels():
     rows = {row["class_id"]: row for row in build_vulnerability_matrix(ctx, "full")}
     assert all("implementation_status" in row for row in rows.values())
     assert rows["ssrf"]["supported"] is False and rows["ssrf"]["status"] == "MANUAL_VERIFICATION_REQUIRED"
-    assert rows["reflected_xss"]["status"] == "PLANNED"
+    assert "reflected_xss" not in rows                       # mapped to xss; no separate row
+    # This context is passive (active not requested), so the active reflection check is honestly SKIPPED.
+    assert rows["xss"]["status"] == "SKIPPED" and rows["xss"]["can_confirm"] is False
     assert rows["blind_ssrf"]["status"] == "NOT_IMPLEMENTED"
     # Nothing passive may claim a confirmed or killed outcome.
     for row in rows.values():

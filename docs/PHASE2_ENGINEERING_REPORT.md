@@ -1,13 +1,13 @@
-# VULNFORGE Phase 2 engineering report (Batches 1–3)
+# VULNFORGE Phase 2 engineering report (Batches 1–4, Batch 4 partial)
 
-Status: **Batches 1–3 complete. Batches 4–10 not started.** This report covers only the work that is implemented, tested, and listed below.
+Status: **Batches 1–3 complete. Batch 4 partially complete (one active verifier: reflected input). Batches 5–10 not started, and most of Batch 4 remains open.** This report covers only the work that is implemented, tested, and listed below.
 
 ## 1. Baseline and environment
 
 - Source inspected: GitHub `main` at `44baea0` (the latest commit on the remote; no newer commits were visible).
 - Local Windows working tree: not accessible from this environment. Changes that exist only there (including the reported 200-test baseline and import-error reporting) are not reflected here and must be reconciled before merging.
 - Test environment: Linux sandbox, Python 3.13.18. Windows 11 was **not** tested.
-- Baseline on `main`: 199 passed. After Batches 1–2: 263 passed (199 existing + 64 new). After Batch 3: **289 passed** (199 existing + 90 new), 0 failed.
+- Baseline on `main`: 199 passed. After Batches 1–2: 263 passed (199 existing + 64 new). After Batch 3: 289 passed (199 existing + 90 new). After Batch 4 (partial): **306 passed** (199 existing + 107 new), 0 failed.
 - Work branch: `phase2-foundation`, created from `main` in a scratch clone. Nothing was pushed or merged.
 
 ## 2. Architecture changes (Batch 1)
@@ -51,7 +51,7 @@ Full table: `docs/COVERAGE_MATRIX.md` (generated from code; a test fails if it d
 | PLANNED | 24 |
 | NOT_IMPLEMENTED | 16 |
 
-- Roadmap: 121 items from the Phase 2 specification. 44 map to existing classes and inherit their status. 77 are new rows with a declared status.
+- Roadmap: 121 items from the Phase 2 specification. 45 map to existing classes and inherit their status. 76 are new rows with a declared status (123 registry classes in total).
 - **No class is claimed as fully IMPLEMENTED.** Even BOLA and open redirect are narrow verifiers, not full coverage of their families.
 
 ## 5. Tests added
@@ -63,6 +63,7 @@ Full table: `docs/COVERAGE_MATRIX.md` (generated from code; a test fails if it d
 | `test_coverage_registry.py` | 13 | statuses, roadmap integrity, honest labels, outcome mapping, committed doc sync |
 | `test_plugin_pipeline.py` | 1 | end-to-end passive scan records executions and persists them in the report |
 | `test_passive_content_plugins.py` | 26 | Batch 3: positive, negative, ambiguous, malformed and redaction cases for the four new passive plugins; real `ScanContext` check |
+| `test_reflection_verification.py` | 17 | Batch 4: reflected-input verifier against the real loopback medium lab (unpatched and patched), decision-function edge cases, gating, no-body-storage, matrix states |
 
 Modified existing tests: 4 files, 7 assertions (listed in section 3).
 
@@ -75,7 +76,8 @@ Modified existing tests: 4 files, 7 assertions (listed in section 3).
 
 ## 7. Known limitations
 
-- Batches 4–10 are not implemented: no new active verifiers, no new labs, no AI integration, no dashboard changes, no new report formats.
+- Batch 4 is partial. Only the reflected-input verifier is implemented. Path traversal, backup/config probes, and the other active families planned for Batch 4 are not implemented.
+- Batches 5–10 are not implemented.
 - Batch 3 passive detectors add findings only. They are not mapped to registry rows, so the coverage matrix does not change for them.
 - The five-state lifecycle is implemented as rules and a mapping. Stored records still use the legacy vocabulary and no new state is written to the database.
 - `KILLED` (legacy) and `NOT_REPRODUCIBLE` are mapped to each other, but the stored value remains `KILLED`.
@@ -96,3 +98,29 @@ Source maps: the plugin reports the reference and does not fetch the map.
 ## 8. Remaining work
 
 In priority order, following the Phase 2 specification: Batch 4 active verifiers with lab fixtures (including backup/config probes that need active GET tests), Batch 5 authentication and API checks, Batch 6 research intelligence, Batch 7 infrastructure and security review, Batch 8 AI integration, Batch 9 dashboard and reporting, Batch 10 final validation.
+
+## 8b. Batch 4 (active verifiers): reflected input (partial)
+
+**Implemented:** `engine/reflection_verification.py`, wired into the existing controlled-test and verification stages, and the `xss` registry class moved to PARTIALLY_IMPLEMENTED with can_confirm False.
+
+- Scope: observed GET query parameters with search-like names (q, query, search, term, s, keyword) that actually appear in the URL query. At most 3 specs. Two GET requests per spec: a plain canary control, then the canary plus an inert `<vf-probe>` token and quote characters. No script is sent.
+- Result: LIKELY only when the control reflects, the probe's markup comes back unencoded, and the content type is text/html. Encoded reflection is NOT_REPRODUCED. A failed or incomplete request is INCONCLUSIVE.
+- Never VERIFIED. No browser executes the response, so script execution is not proven. The LIKELY result appears in the report's `candidates` section, not `verified_findings`.
+- Response bodies are never stored. Evidence keeps status, content type, booleans, and exchange IDs.
+- Gating: requires active mode and an active-capable profile. Passive profile and non-active runs produce BLOCKED or SKIPPED with no request.
+- Matrix states for `xss`: OBSERVATION_ONLY (LIKELY), TESTED_CLEAN (negative, scoped to the tested parameters and stating that DOM, attribute and script contexts were not tested), INCONCLUSIVE (failed or incomplete), SKIPPED (not active), PLANNED or BLOCKED as applicable. TESTED_CLEAN maps to UNTESTABLE in outcome counts, which is the conservative choice.
+- Roadmap item `reflected_xss` now maps to the `xss` class and inherits its partial status. Registry: 123 classes (was 124). Roadmap: 45 mapped, 76 unmapped (was 44 / 77).
+
+**Live evidence (loopback labs, CLI scan, `--mode LAB --profile medium`):**
+- Unpatched medium lab: one record, `/search` parameter `q`, EXECUTED, LIKELY. Finding in `candidates` (REPRODUCED, medium, CWE-79). `xss` row: OBSERVATION_ONLY, can_confirm False.
+- Patched medium lab: one record, EXECUTED, NOT_REPRODUCED. No finding. `xss` row: TESTED_CLEAN.
+
+**Limitations of this evidence:**
+- The labs are simulated. The `/search` route is a fixed in-memory HTML template that reflects a parameter, not a real application. A match here shows the verifier works on that fixture only.
+- Bugs found and fixed during live runs: the crawler recorded `q` against the bare URL, which produced a duplicate INCOMPLETE record (now skipped); and the patched-lab `xss` row showed PLANNED after an executed negative result (now TESTED_CLEAN).
+
+**Not done in Batch 4:** path traversal, backup and config probes, command injection (requires a controlled-active approval path; not attempted), SSRF (the lab fetch is simulated; out-of-band is prohibited, so SSRF stays NOT_IMPLEMENTED for blind cases), and other active families from the roadmap.
+
+## 8. Remaining work
+
+In priority order: finish Batch 4 (path traversal with a differential control, backup and config probes behind the safe-active gate), then Batch 5 (authentication and API checks), Batch 6 (research intelligence), Batch 7 (infrastructure and security review, including a scanner self-security pass), Batch 8 (AI integration, optional and deterministic-fallback), Batch 9 (dashboard and reporting), Batch 10 (final validation and FP/FN measurement against the corpus).
