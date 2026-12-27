@@ -1050,6 +1050,7 @@ class ControlledTestingStage(Stage):
             from .sql_injection_verification import execute_sql_injection_tests
             from .reflection_verification import execute_reflection_tests
             from .active_file_checks import execute_traversal_tests, execute_exposure_probes
+            from .auth_session_checks import execute_identity_probes
             await execute_authorization_tests(ctx)
             await execute_cors_tests(ctx)
             await execute_open_redirect_tests(ctx)
@@ -1057,6 +1058,7 @@ class ControlledTestingStage(Stage):
             await execute_reflection_tests(ctx)
             await execute_traversal_tests(ctx)
             await execute_exposure_probes(ctx)
+            await execute_identity_probes(ctx)
             from .workflow_execution import execute_read_only_workflows
             from .browser_workflow import execute_browser_workflows
             await execute_read_only_workflows(ctx)
@@ -1074,12 +1076,14 @@ class VerificationStage(Stage):
         from .sql_injection_verification import verify_sql_injection_tests
         from .reflection_verification import verify_reflection_tests
         from .active_file_checks import verify_file_checks
+        from .auth_session_checks import verify_identity_checks
         verify_authorization_tests(ctx)
         verify_cors_tests(ctx)
         verify_open_redirect_tests(ctx)
         verify_sql_injection_tests(ctx)
         verify_reflection_tests(ctx)
         verify_file_checks(ctx)
+        verify_identity_checks(ctx)
         from .vulnerability_registry import build_vulnerability_matrix
         ctx.vulnerability_matrix=build_vulnerability_matrix(ctx,getattr(ctx.config,"test_profile","full"))
         ctx.emit("stage",f"Verification: {sum(1 for f in ctx.findings if f.status=='VERIFIED')} proof-backed verified finding(s)")

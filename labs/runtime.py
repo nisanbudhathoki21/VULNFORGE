@@ -68,7 +68,8 @@ class LabState:
         # An explicit lab identity header makes scanner identity testing possible.
         # It is accepted only by these loopback fixtures; no real auth system uses it.
         override = handler.headers.get("X-Lab-User", "")
-        if override and self.level in {"critical", "high"}:
+        # The patched build does not honor the override, so it is a valid negative control.
+        if override and self.level in {"critical", "high"} and not self.patched:
             for account in self.users.values():
                 if account["user"] == override:
                     return account

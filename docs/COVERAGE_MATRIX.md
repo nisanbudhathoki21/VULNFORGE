@@ -19,9 +19,9 @@ Do not edit by hand: `vulnforge/tests/test_coverage_registry.py` fails if this f
 | Status | Rows |
 |---|---:|
 | IMPLEMENTED | 0 |
-| PARTIALLY_IMPLEMENTED | 7 |
+| PARTIALLY_IMPLEMENTED | 8 |
 | PASSIVE_ONLY | 25 |
-| MANUAL_VERIFICATION_REQUIRED | 52 |
+| MANUAL_VERIFICATION_REQUIRED | 51 |
 | PLANNED | 23 |
 | NOT_IMPLEMENTED | 16 |
 
@@ -99,7 +99,7 @@ Total registry rows: 123. Roadmap items: 121. Roadmap items mapped to existing r
 | server_side | XML entity expansion | NOT_IMPLEMENTED | (new row) | Requires resource-exhaustion payloads; excluded. |
 | server_side | PDF renderer security issues | MANUAL_VERIFICATION_REQUIRED | (new row) | Requires controlled document rendering review. |
 | server_side | Headless browser SSRF | NOT_IMPLEMENTED | (new row) | Requires callbacks or browser-side network probing; excluded. |
-| authentication | Authentication bypass | MANUAL_VERIFICATION_REQUIRED | `authentication_bypass` | Surface observation only; no bypass attempts. |
+| authentication | Authentication bypass | PARTIALLY_IMPLEMENTED | `authentication_bypass` | Surface observation only; no bypass attempts. |
 | authentication | Account takeover risk indicators | MANUAL_VERIFICATION_REQUIRED | `account_takeover` | Path-name surface only. |
 | authentication | Weak authentication controls | MANUAL_VERIFICATION_REQUIRED | (new row) | Requires credential-policy review with the researcher. |
 | authentication | Rate limiting weaknesses | PASSIVE_ONLY | `rate_limit` | Passive header and status observation. |
@@ -157,7 +157,7 @@ Total registry rows: 123. Roadmap items: 121. Roadmap items mapped to existing r
 
 | Class | Status | Supported | Confirmable | Note |
 |---|---|---|---|---|
-| `authentication_bypass` | MANUAL_VERIFICATION_REQUIRED | no | no | Surface or name heuristic only; automated detection is not implemented and manual verification is required. |
+| `authentication_bypass` | PARTIALLY_IMPLEMENTED | yes | yes |  |
 | `authorization_bypass` | MANUAL_VERIFICATION_REQUIRED | no | no | Surface or name heuristic only; automated detection is not implemented and manual verification is required. |
 | `privilege_escalation` | MANUAL_VERIFICATION_REQUIRED | no | no | Surface or name heuristic only; automated detection is not implemented and manual verification is required. |
 | `cross_tenant_access` | MANUAL_VERIFICATION_REQUIRED | no | no | Surface or name heuristic only; automated detection is not implemented and manual verification is required. |

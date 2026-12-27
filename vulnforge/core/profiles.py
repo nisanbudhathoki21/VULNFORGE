@@ -64,7 +64,7 @@ PROFILES = {
         requests_per_second=25.0, max_concurrency=12, max_requests=30000,
         max_depth=6, max_pages=1500, scan_timeout_s=10800,
         max_response_bytes=6_000_000, allows_active=True, allows_private_targets=True,
-        active_check_classes=["configured_authorization","cors_origin_reflection","open_redirect_validation","sql_injection_validation","reflected_input_validation","exposed_file_probe","path_traversal_validation"],
+        active_check_classes=["configured_authorization","cors_origin_reflection","open_redirect_validation","sql_injection_validation","reflected_input_validation","exposed_file_probe","path_traversal_validation","auth_identity_probe"],
     ),
 }
 
@@ -75,7 +75,7 @@ PROFILES["safe-active"] = replace(PROFILES["standard"], name="safe-active",
     requests_per_second=2.0, max_requests=1000, active_check_classes=["configured_authorization","cors_origin_reflection","open_redirect_validation","sql_injection_validation","reflected_input_validation","exposed_file_probe"])
 PROFILES["controlled-active"] = replace(PROFILES["standard"], name="controlled-active",
     description="Opt-in controlled mode; tests must be explicitly configured and supported.",
-    requests_per_second=2.0, max_requests=1000, active_check_classes=["configured_authorization","cors_origin_reflection","open_redirect_validation","sql_injection_validation","reflected_input_validation","exposed_file_probe","path_traversal_validation"])
+    requests_per_second=2.0, max_requests=1000, active_check_classes=["configured_authorization","cors_origin_reflection","open_redirect_validation","sql_injection_validation","reflected_input_validation","exposed_file_probe","path_traversal_validation","auth_identity_probe"])
 
 DEFAULT_PROFILE = "standard"
 

@@ -41,8 +41,9 @@ def test_supported_flag_is_derived_from_status_only():
 
 def test_no_blanket_support_remains():
     counts = Counter(row["implementation_status"] for row in VULNERABILITY_CLASSES.values())
-    # bola, cors, open_redirect, sqli, xss (LIKELY-only), path_traversal and configuration (signature-verified)
-    assert counts["PARTIALLY_IMPLEMENTED"] == 7
+    # bola, cors, open_redirect, sqli, xss (LIKELY-only), path_traversal, configuration (signature-verified),
+    # and authentication_bypass (identity-override probe, Batch 5)
+    assert counts["PARTIALLY_IMPLEMENTED"] == 8
     assert counts["MANUAL_VERIFICATION_REQUIRED"] >= 15  # name/path heuristics only
     assert not any(v["supported"] for k, v in VULNERABILITY_CLASSES.items()
                    if v["implementation_status"] == "MANUAL_VERIFICATION_REQUIRED")
@@ -59,7 +60,8 @@ def test_confirmable_classes_are_exactly_the_signature_verified_set():
     confirmable = {k for k, v in VULNERABILITY_CLASSES.items() if v["can_confirm"]}
     # Batch 4 completion: path_traversal (passwd signature with control) and configuration (exact /.git/HEAD
     # signature with control) can reach VERIFIED. Other classes remain non-confirmable.
-    assert confirmable == {"bola", "open_redirect", "path_traversal", "configuration"}
+    # Batch 5 adds authentication_bypass (rendered-principal marker with a nonexistent-principal control).
+    assert confirmable == {"bola", "open_redirect", "path_traversal", "configuration", "authentication_bypass"}
 
 
 def test_roadmap_is_well_formed_and_maps_to_known_classes():
