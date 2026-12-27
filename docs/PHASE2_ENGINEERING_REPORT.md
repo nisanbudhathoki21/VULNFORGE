@@ -212,7 +212,7 @@ The high and medium labs get different schedules because their observed evidence
 ## 14. Test totals and state
 
 - Baseline on `main`: 199. After Batch 8: **372 passed, 0 failed**. New tests since the baseline: 173.
-- New test files in this stage: `test_auth_session_checks.py` (13), `test_endpoint_correlation.py` (5), `test_dashboard_guard.py` (6), `test_scanner_resilience.py` (8), `test_agent_assessment.py` (18).
+- New test files in this stage: `test_auth_session_checks.py` (13), `test_endpoint_correlation.py` (5), `test_dashboard_guard.py` (7), `test_scanner_resilience.py` (8), `test_agent_assessment.py` (18).
 - Registry: `authentication_bypass` moved from MANUAL to PARTIALLY_IMPLEMENTED. PARTIALLY_IMPLEMENTED count is 8. Confirmable set is {bola, open_redirect, path_traversal, configuration, authentication_bypass}. `docs/COVERAGE_MATRIX.md` is regenerated, and `/home/user/COVERAGE_MATRIX.md` matches it.
 
 ## 15. Commits on `phase2-foundation` (not merged, not pushed)
