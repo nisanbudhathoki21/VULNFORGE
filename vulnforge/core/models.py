@@ -302,6 +302,7 @@ class Finding:
     created_at: float = field(default_factory=time.time)
     simple_summary: str = ""
     why_it_matters: str = ""
+    fingerprint: str = ""
     def __post_init__(self):
         legacy={"candidate":"CANDIDATE","needs_verification":"CANDIDATE",
                 "likely":"REPRODUCED","false_positive":"KILLED",
@@ -362,6 +363,8 @@ class ScanContext:
     security_properties: List[SecurityProperty] = field(default_factory=list)
     phases: List[Any] = field(default_factory=list)
     js_analyzed: int = 0
+    plugin_executions: List[Any] = field(default_factory=list)
+    plugin_load_issues: List[Any] = field(default_factory=list)
     _listeners: List[Any] = field(default_factory=list, repr=False)
     def on_event(self, fn) -> None: self._listeners.append(fn)
     def emit(self, kind: str, message: str, **data) -> None:

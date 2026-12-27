@@ -1033,8 +1033,11 @@ def main(argv=None):
                 print(f"{sum(1 for x in rows if x.get('status')=='VERIFIED')} verified · {sum(1 for x in rows if x.get('status')!='VERIFIED')} candidate/observation record(s)")
             return 0
         if args.command=="plugins":
-            from .plugins.base import load_builtin_plugins
+            from .plugins.base import load_builtin_plugins, last_load_report
             for p in load_builtin_plugins(): print(f"{p.id:34} {'PASSIVE' if p.passive else 'ACTIVE'}  {p.name}")
+            report = last_load_report()
+            for issue in (report.issues if report else ()):
+                print(f"LOAD ISSUE [{issue.kind}] {issue.module}: {issue.message}")
             return 0
         if args.command=="resume":
             store=Store(args.db); row=store.get_scan(args.scan_id) if args.scan_id else (store.list_scans()[0] if store.list_scans() else None)

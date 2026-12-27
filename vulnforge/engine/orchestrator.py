@@ -1187,17 +1187,24 @@ class ReportPreparationStage(Stage):
 class PassiveChecksStage(Stage):
     name, title = "passive-checks", "Passive security checks"
     async def run(self, ctx):
-        from ..plugins.base import load_builtin_plugins
-        new_findings=0
-        for plugin in load_builtin_plugins():
-            if not plugin.passive or ctx.stopped: continue
-            try: findings=plugin.run(ctx)
-            except Exception as exc:
-                ctx.emit("error",f"plugin {plugin.id} failed: {exc}")
-                continue
-            for finding in findings: finding.source_plugin=finding.source_plugin or plugin.id
-            ctx.findings.extend(findings); new_findings+=len(findings)
-        ctx.emit("stage",f"Passive checks: {new_findings} observation(s); no weak signal is auto-confirmed")
+        from ..plugins.base import load_builtin_plugins, last_load_report
+        from ..plugins.runner import run_plugins, STATUS_COMPLETED
+        from ..core.identity import finding_fingerprint
+        plugins = load_builtin_plugins()
+        report = last_load_report()
+        ctx.plugin_load_issues = [issue.to_dict() for issue in (report.issues if report else ())]
+        for issue in ctx.plugin_load_issues:
+            ctx.emit("error", f"plugin load issue [{issue['kind']}] {issue['module']}: {issue['message']}")
+        known = [f.fingerprint or finding_fingerprint(f) for f in ctx.findings]
+        findings, executions = run_plugins(ctx, plugins, passive_only=True, known_fingerprints=known)
+        ctx.plugin_executions = [record.to_dict() for record in executions]
+        for record in executions:
+            if record.status not in (STATUS_COMPLETED,) and record.status != "SKIPPED_GATED":
+                ctx.emit("error", f"plugin {record.plugin_id} {record.status.lower()}: {record.error_message or record.error_type}")
+        ctx.findings.extend(findings)
+        suppressed = sum(record.duplicates_suppressed for record in executions)
+        ctx.emit("stage", f"Passive checks: {len(findings)} observation(s), {suppressed} duplicate(s) suppressed; "
+                          f"{len(executions)} plugin(s) executed; no weak signal is auto-confirmed")
         return ctx
 
 
