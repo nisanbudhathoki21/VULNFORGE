@@ -284,6 +284,45 @@ No copy of the Windows repository exists in this environment. The search covered
 
 **Limits:** no hierarchy data; keyword classification is unreviewed; applicability is curated for only 38 entries; the dashboard and CLI do not yet expose the catalogue (use `python -m vulnforge.intel.cwe_import <csv> <db>`).
 
-## 19. Commits on `phase2-foundation` (not merged, not pushed)
+## 19. Payload research engine: first slice (mission parts 2, 8 partial)
 
-`e01178b` reflected input (batch 4 part 1) · `7016840` path traversal and exposed files (batch 4) · `73d0091` canary audit · `edfa469` plugin API docs · `3bec08e` auth identity probe (batch 5) · `2eabe35` endpoint correlation (batch 6) · `be85332` dashboard hardening and scanner resilience (batch 7) · `2923a7d` central class selection (batch 8 prep) · `b22cf49` assessment agent (batch 8) · `d1f6918` assessment lifecycle, approval gate, dashboard view (batch 9) · `da9840b` report for batch 9 · `a716d0f` CWE catalogue import (intelligence part 1).
+**Built and tested:**
+
+- `vulnforge/research/corpus.py`: two payload families that have execution logic: `reflected-markup` (one payload, five deterministic variants: identity, percent-encoded, double-percent-encoded, uppercase tag, fullwidth brackets) and `json-type-confusion` (two payloads, identity only). Each payload records provenance, safety class, purpose, and expected observable.
+- `vulnforge/research/selection.py`: context-aware selection. Every family not selected has a recorded reason.
+- `vulnforge/research/runner.py`: executes through an **injected** sender. The engine does no network I/O, so scope and rate control stay with the caller. Request budget is enforced and reported. Response bodies are never stored. Decisions are pure functions and cap at LIKELY (reflection) or LIKELY_UNHANDLED_INPUT (type confusion). Nothing produces VERIFIED.
+- `labs/research_fixture.py`: loopback fixtures in vulnerable, patched, and always-500 modes.
+- `vulnforge/tests/test_payload_research.py`: 19 tests with positive, negative, and ambiguous cases, plus a budget test and evidence-hygiene tests.
+
+**Mutation checks:** accepting any probe failed 3 tests. Removing the control requirement failed the decision test. The original file was restored, and the suite passed again.
+
+**Defects found and fixed in this stage:**
+
+- The query-parameter writer re-encoded variant values, so percent-encoded probes arrived as double-encoded. Fixed; existing `%XX` sequences are now kept as designed.
+- Probes appended the quote characters a second time. Fixed.
+- `approve()` left the stored status at AWAITING_APPROVAL while the worker was starting. This was a real race, visible in the Batch 9 live run. Fixed: status is set to RUNNING before the worker starts. This was committed separately as `dce5f4a`.
+
+**Not built in this stage (mission parts still open):**
+
+| Part | State |
+|---|---|
+| 1 Methodology breadth (differential, state, fuzz, taint, dependency, and others) | Only reflection and type-confusion decisions exist. The rest are not built. |
+| 2 Payload families | 2 families with execution logic. Other listed families are not in the corpus, because they have no decision logic yet. |
+| 3 Researcher workflow (hypothesis to root cause) | Not built |
+| 4 Security-control and trust-boundary analysis | Not built |
+| 5 Red and blue team correlation | Not built |
+| 6 Infrastructure (DNS, TLS, SSH, SMB, and others) | Not built |
+| 7 Business logic and state-aware fixtures | Not built |
+| 8 Fuzzing, minimization, deduplication | Not built. Variant deduplication only. |
+| 9 Intelligence linkage (CWE/CVE/CAPEC to tests) | Not connected |
+| 10 Full evidence lifecycle | Partly: records carry the request, observation, and result fields. Redaction and finding promotion are not done. |
+| 11 Autonomous coordination | Not connected. The batch 8 agent does not run these tests. |
+| 12 Live pipeline integration | Not wired to the scoped requester or the dashboard |
+
+**Registry:** unchanged. The new families do not map to registry class IDs.
+
+**Test totals:** full suite **418 passed, 0 failed** (399 + 19).
+
+## 20. Commits on `phase2-foundation` (not merged, not pushed)
+
+`e01178b` reflected input (batch 4 part 1) · `7016840` path traversal and exposed files (batch 4) · `73d0091` canary audit · `edfa469` plugin API docs · `3bec08e` auth identity probe (batch 5) · `2eabe35` endpoint correlation (batch 6) · `be85332` dashboard hardening and scanner resilience (batch 7) · `2923a7d` central class selection (batch 8 prep) · `b22cf49` assessment agent (batch 8) · `d1f6918` assessment lifecycle, approval gate, dashboard view (batch 9) · `da9840b` report for batch 9 · `a716d0f` CWE catalogue import (intelligence part 1) · `e6a21b0` report for the CWE stage · `dce5f4a` approval race fix · `1bed0cb` payload research engine slice.
