@@ -15,6 +15,10 @@ vulnerability. Result states are:
 
 Requests go through the scan's scoped Requester, so scope, rate, budget, and stop controls apply. Response bodies
 are not stored. Findings are created only for POTENTIAL (status CANDIDATE) and REPRODUCIBLE (status LIKELY).
+
+Per candidate, the baseline and same-type control are sent once and shared by every payload. Requests per candidate:
+2 * stability_samples + 2 * payloads (probe and repeat). The default of one sample gives 6 requests for two payloads.
+Differential blocks and stability labels are descriptive. Layers are listed in research/layers.py.
 """
 from __future__ import annotations
 
@@ -30,7 +34,7 @@ CLASS_ID = "improper_input_validation"
 TEST_TYPE = "json-type-confusion"
 GATE = "json_type_confusion"
 MAX_CANDIDATES = 3
-REQUEST_COST_PER_PAYLOAD = 4          # baseline, control, probe, repeat probe
+REQUEST_COST_PER_PAYLOAD = 2          # probe and repeat probe (baseline and control are shared per candidate)
 RESULT_POTENTIAL = "POTENTIAL"
 RESULT_REPRODUCIBLE = "REPRODUCIBLE"
 RESULT_NOT_REPRODUCED = "NOT_REPRODUCED"
@@ -40,6 +44,10 @@ RESULT_INCONCLUSIVE = "INCONCLUSIVE"
 def _payloads():
     from ..research.corpus import FAMILIES
     return list(FAMILIES["json-type-confusion"])
+
+
+def _cost(samples: int) -> int:
+    return 2 * int(samples) + REQUEST_COST_PER_PAYLOAD * len(_payloads())
 
 
 def _candidate_result(runs: List[Dict[str, Any]]) -> str:
@@ -68,6 +76,37 @@ def _skip_record(item: Dict[str, Any], *, status: str = "NOT_RUN") -> Dict[str, 
         "methodology_id": build_test_methodology(TEST_TYPE).get("methodology_id", ""),
         "started_at": time.time(), "finished_at": time.time(),
     }
+
+
+def _finalise(record: Dict[str, Any], finding_id: Optional[str] = None) -> None:
+    """Derive observations, budget, summary and layers from what the candidate record holds (partial or complete)."""
+    from ..research.layers import build_layers, check_layers
+    baseline = list(record.get("baseline_samples") or [])
+    control = list(record.get("control_samples") or [])
+    observations = baseline + control
+    for run in record.get("payload_runs") or []:
+        for obs in run.get("observations", []):
+            observations.append({**obs, "payload_id": run.get("payload_id")})
+    record["observations"] = observations
+    record["budget"] = {"limit": record.get("budget_limit", 0), "used": record.get("sent", len(observations))}
+    stab = record.get("stability") or {}
+    diffs = [run.get("differential") for run in record.get("payload_runs") or [] if run.get("differential")]
+    probe_cats = sorted({d["category"] for run in record.get("payload_runs") or [] for d in
+                         ((run.get("differential") or {}).get("probe_vs_control") or {}).get("differences", [])})
+    record["summary"] = {
+        "baseline_stability": (stab.get("baseline") or {}).get("verdict", "NOT_RUN"),
+        "baseline_confidence": (stab.get("baseline") or {}).get("confidence", "NONE"),
+        "control_stability": (stab.get("control") or {}).get("verdict", "NOT_RUN"),
+        "samples_requested": (stab.get("baseline") or {}).get("requested", 1),
+        "probe_vs_control_differences": probe_cats,
+        "security_relevant_differences": sorted({d["category"] for dd in diffs for k in
+                                                 ("baseline_vs_control", "probe_vs_control", "probe_vs_baseline")
+                                                 for d in ((dd.get(k) or {}).get("differences", []))
+                                                 if d.get("security_relevant")}),
+        "decision_use": "none",
+    }
+    record["layers"] = build_layers(record, finding_id=finding_id)
+    record["layer_violations"] = check_layers(record)
 
 
 async def execute_json_type_confusion_tests(ctx) -> None:
@@ -102,7 +141,7 @@ async def execute_json_type_confusion_tests(ctx) -> None:
                   f"The `{profile.name}` safety mode does not allow the `{GATE}` check.")
         for cand in candidates:
             plan = PlannedTest("test-" + uuid.uuid4().hex[:12], "", TEST_TYPE, cand.request_url, cand.method,
-                               REQUEST_COST_PER_PAYLOAD * len(_payloads()), "STATE_CHANGING_EXPLICIT_CONSENT", True,
+                               _cost(cand.stability_samples), "STATE_CHANGING_EXPLICIT_CONSENT", True,
                                "BLOCKED", methodology=build_test_methodology(TEST_TYPE, cand.request_url))
             ctx.test_plan.append(plan)
             ctx.tests.append({**_skip_record({"state": "NOT_TESTED", "endpoint": cand.request_url,
@@ -112,7 +151,6 @@ async def execute_json_type_confusion_tests(ctx) -> None:
         return
 
     payloads = _payloads()
-    per_candidate_cost = REQUEST_COST_PER_PAYLOAD * len(payloads)
     send = requester_sender(ctx.requester, TEST_TYPE)
     for index, cand in enumerate(candidates):
         if ctx.stopped:
@@ -127,15 +165,16 @@ async def execute_json_type_confusion_tests(ctx) -> None:
             ctx.tests.append(_skip_record({**base, "state": "NOT_TESTED",
                                            "reason": f"outside the authorized scope: {why}"}))
             continue
+        cost = _cost(cand.stability_samples)
         budget = ctx.requester.budget
         remaining = budget.max_requests - budget.sent
-        if remaining < per_candidate_cost:
+        if remaining < cost:
             ctx.tests.append(_skip_record({**base, "state": "NOT_TESTED",
-                                           "reason": f"request budget: {per_candidate_cost} needed, {remaining} remaining"}))
+                                           "reason": f"request budget: {cost} needed, {remaining} remaining"}))
             continue
 
         planned = PlannedTest("test-" + uuid.uuid4().hex[:12], "", TEST_TYPE, cand.request_url, cand.method,
-                              per_candidate_cost, "STATE_CHANGING_EXPLICIT_CONSENT", True, "PLANNED",
+                              cost, "STATE_CHANGING_EXPLICIT_CONSENT", True, "PLANNED",
                               methodology=build_test_methodology(TEST_TYPE, cand.request_url))
         ctx.test_plan.append(planned)
         record: Dict[str, Any] = {
@@ -143,38 +182,37 @@ async def execute_json_type_confusion_tests(ctx) -> None:
             **base, "parameter": cand.field, "baseline_source": cand.baseline_source, "consent": cand.consent,
             "methodology_id": planned.methodology.get("methodology_id", ""), "started_at": time.time(),
             "observations": [], "payload_runs": [], "impact_proven": False, "verification": "NOT_VERIFIED",
+            "budget_limit": cost, "sent": 0, "stability_samples": cand.stability_samples,
         }
         try:
-            for payload in payloads:
-                run = await R.run_json_type_confusion(send, cand.request_url, cand.field, cand.baseline, payload,
-                                                      budget=REQUEST_COST_PER_PAYLOAD, repeat=True)
-                for obs in run.get("observations", []):
-                    record["observations"].append({**obs, "payload_id": payload.payload_id})
-                record["payload_runs"].append({"payload_id": payload.payload_id, "result": run.get("result"),
-                                               "requests": len(run.get("observations", [])),
-                                               "differential": run.get("differential")})
-            result = _candidate_result(record["payload_runs"])
+            await R.run_json_candidate(send, cand.request_url, cand.field, cand.baseline, payloads, record,
+                                       samples=cand.stability_samples, repeat=True)
+            runs = record["payload_runs"]
+            result = _candidate_result(runs)
             record["result"] = result
             record["reproduction_status"] = result
             record["status"] = "INCOMPLETE" if result == RESULT_INCONCLUSIVE else "EXECUTED"
             record["result_state"] = _state_for(result)
+            blocked = [r for r in runs if r.get("reason")]
             record["reason"] = {
                 RESULT_REPRODUCIBLE: "The unhandled-input response repeated within this run. Not confirmed: a 5xx alone does not prove a vulnerability.",
                 RESULT_POTENTIAL: "One unhandled-input response (5xx) to a same-type control that succeeded. It did not repeat within this run. Not confirmed.",
                 RESULT_NOT_REPRODUCED: "The probes were handled (no 5xx). This is not proof that the field is safe.",
-                RESULT_INCONCLUSIVE: "Errors, a failed baseline or control, or an unstable response prevented a conclusion.",
+                RESULT_INCONCLUSIVE: (blocked[0]["reason"] if blocked else
+                                      "Errors, a failed baseline or control, or an unstable response prevented a conclusion."),
             }[result]
             planned.status = record["status"]
         except (ScanAborted, asyncio.CancelledError):
             record["reason"] = "Stopped by the scan controls before completion."
             record["finished_at"] = time.time()
             planned.status = "INCOMPLETE"
+            _finalise(record)
             ctx.tests.append(record)
             raise
         except Exception as exc:  # isolated per candidate, and recorded as INCONCLUSIVE, never as a result
             record["reason"] = f"{type(exc).__name__}: check did not complete"
             planned.status = "INCOMPLETE"
-        record["budget"] = {"limit": per_candidate_cost, "used": sum(r["requests"] for r in record["payload_runs"])}
+        _finalise(record)
         record["finished_at"] = time.time()
         ctx.tests.append(record)
     ctx.emit("stage", f"JSON type-confusion candidates tested: {sum(t.get('type') == TEST_TYPE and t.get('status') in ('EXECUTED', 'INCOMPLETE') for t in ctx.tests)}")
@@ -226,6 +264,8 @@ def verify_json_type_confusion_tests(ctx) -> None:
         finding.id = "VF-" + uuid.uuid4().hex[:12]
         ctx.findings.append(finding)
         record["finding_id"] = finding.id
+        from ..research.layers import build_layers
+        record["layers"] = build_layers(record, finding_id=finding.id)
 
 
 def summarize_row(ctx, class_tests: List[Dict[str, Any]], active: bool, allows_active: bool) -> tuple:

@@ -1,36 +1,59 @@
 """Local research fixture (loopback only). Modes:
 
+Original modes (unchanged behaviour):
 - vulnerable: /search reflects the query after NFKC normalization, without encoding (normalization bug).
               /api/item crashes (HTTP 500) on a JSON array or object in the `id` field.
 - patched:    /search escapes after normalization. /api/item returns 400 for an unexpected JSON type.
 - always500:  /api/item and /search return 500 for every request (ambiguous endpoint).
+- flaky-once: the first unexpected-type probe returns 500 and later ones return 400 (a single, non-repeating 5xx).
 
-Also: "/" is an HTML page with one JSON-encoded form (POST /api/item, numeric field `id`, example value 7).
-flaky-once: the first unexpected-type probe returns 500 and later ones return 400 (a single, non-repeating 5xx).
-/plain ignores the query (not reflected); /echo-json reflects the query into JSON, not HTML.
+Differential and stability modes (all deterministic; counters, not random numbers):
+- dynamic:              valid responses carry a request counter `seq` (not normalized), a timestamp and a UUID.
+                        Unexpected types return 500, as in vulnerable.
+- intermittent-baseline every second valid request returns 503 (status instability on identical requests).
+- drift-shape:          every second valid response has one extra key (shape instability, status stable).
+- redirect-on-error:    an unexpected type returns 302 to /login (handled; redirect and content type change).
+- partial-shape:        an unexpected type returns 200 without the `item` key (removed path, no status change).
+- auth-gated:           every request without `X-Lab-Auth: lab-token` returns 401. With it, behaves like vulnerable.
+- slow:                 an unexpected type sleeps 1.5 s before returning 500 (exceeds a 0.5 s client timeout).
+- header-drift:         valid responses set Content-Security-Policy; unexpected types return 400 without it.
+
+/ is an HTML page with one JSON-encoded form (POST /api/item, numeric field `id`, example value 7).
+/plain ignores the query (not reflected); /echo-json reflects the query into JSON, not HTML; /login is a plain page.
 """
+import datetime
 import html
 import json
 import threading
+import time
 import unicodedata
+import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
+MODES = {"vulnerable", "patched", "always500", "flaky-once",
+         "dynamic", "intermittent-baseline", "drift-shape", "redirect-on-error", "partial-shape",
+         "auth-gated", "slow", "header-drift"}
+CSP = "default-src 'self'"
+
 
 def create_research_server(mode: str, port: int = 0):
-    if mode not in {"vulnerable", "patched", "always500", "flaky-once"}:
+    if mode not in MODES:
         raise ValueError(mode)
-    probes = {"unexpected": 0}  # flaky-once: counts unexpected-type probes only
+    counters = {"unexpected": 0, "valid": 0}
+    lock = threading.Lock()
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):  # keep test output quiet
             pass
 
-        def _send(self, status, ctype, body):
+        def _send(self, status, ctype, body, extra=None):
             data = body.encode("utf-8")
             self.send_response(status)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(data)))
+            for name, value in (extra or {}).items():
+                self.send_header(name, value)
             self.end_headers()
             self.wfile.write(data)
 
@@ -53,6 +76,8 @@ def create_research_server(mode: str, port: int = 0):
                 return self._send(200, "text/html; charset=utf-8", page)
             if parts.path == "/plain":
                 return self._send(200, "text/html", "<html><body><p>Static page</p></body></html>")
+            if parts.path == "/login":
+                return self._send(200, "text/html", "<html><body><p>Sign in</p></body></html>")
             if parts.path == "/echo-json":
                 return self._send(200, "application/json", json.dumps({"echo": q}))
             return self._send(404, "text/plain", "not found")
@@ -65,21 +90,51 @@ def create_research_server(mode: str, port: int = 0):
                 return self._send(404, "text/plain", "not found")
             if mode == "always500":
                 return self._send(500, "application/json", '{"error":"internal"}')
+            if mode == "auth-gated" and self.headers.get("X-Lab-Auth") != "lab-token":
+                return self._send(401, "application/json", '{"error":"unauthorized"}')
             try:
                 value = json.loads(raw).get("id")
             except (ValueError, AttributeError):
                 return self._send(400, "application/json", '{"error":"bad json"}')
             if isinstance(value, bool) or not isinstance(value, (int, str)):
-                if mode == "flaky-once":
-                    probes["unexpected"] += 1
-                    if probes["unexpected"] == 1:
-                        return self._send(500, "application/json", '{"error":"internal"}')
-                    return self._send(400, "application/json", '{"error":"id must be a number"}')
-                if mode == "patched":
-                    return self._send(400, "application/json", '{"error":"id must be a number"}')
-                # vulnerable: unhandled type in the lookup code path
+                return self._unexpected(value)
+            with lock:
+                counters["valid"] += 1
+                n = counters["valid"]
+            if mode == "intermittent-baseline" and n % 2 == 0:
+                return self._send(503, "application/json", '{"error":"busy"}')
+            body = {"item": value}
+            extra = {}
+            if mode == "dynamic":
+                body.update({"seq": n, "at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                             "req": str(uuid.uuid4())})
+            if mode == "drift-shape" and n % 2 == 0:
+                body["extra"] = 1
+            if mode == "header-drift":
+                extra["Content-Security-Policy"] = CSP
+            return self._send(200, "application/json", json.dumps(body), extra)
+
+        def _unexpected(self, value):
+            if mode == "flaky-once":
+                with lock:
+                    counters["unexpected"] += 1
+                    first = counters["unexpected"] == 1
+                if first:
+                    return self._send(500, "application/json", '{"error":"internal"}')
+                return self._send(400, "application/json", '{"error":"id must be a number"}')
+            if mode == "patched":
+                return self._send(400, "application/json", '{"error":"id must be a number"}')
+            if mode == "partial-shape":
+                return self._send(200, "application/json", '{"error":"id must be a number"}')
+            if mode == "redirect-on-error":
+                return self._send(302, "text/plain", "", {"Location": "/login"})
+            if mode == "slow":
+                time.sleep(1.5)
                 return self._send(500, "application/json", '{"error":"internal"}')
-            return self._send(200, "application/json", json.dumps({"item": value}))
+            if mode == "header-drift":
+                return self._send(400, "application/json", '{"error":"id must be a number"}')
+            # vulnerable, dynamic, intermittent-baseline, drift-shape, auth-gated: unhandled type in the lookup path
+            return self._send(500, "application/json", '{"error":"internal"}')
 
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()

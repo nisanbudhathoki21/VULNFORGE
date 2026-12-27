@@ -29,7 +29,7 @@ from vulnforge.research.json_candidates import Candidate, discover
 
 REPO = Path(__file__).resolve().parents[2]
 TEST_TYPE = "json-type-confusion"
-COST_PER_CANDIDATE = 8   # two payloads x (baseline, control, probe, repeat)
+COST_PER_CANDIDATE = 6   # baseline and control sent once per candidate (shared), then 2 payloads x (probe, repeat)
 
 
 def _closed_port() -> int:
@@ -121,9 +121,9 @@ def test_vulnerable_fixture_is_reproducible_through_run_scan(lab):
         assert d["baseline_vs_control"]["status"]["equal"] is True
         assert d["probe_vs_control"]["status"] == {"baseline": 200, "other": 500, "equal": False}
         assert d["probe_vs_control"]["normalized_body_equal"] is False
-    # The scan's own exchange log proves the engine ran: 2 payloads x 4 requests, all module json-type-confusion.
+    # The scan's own exchange log proves the engine ran: baseline and control once (shared), then 2 payloads x (probe, repeat).
     assert len(_json_posts(ctx)) == COST_PER_CANDIDATE
-    assert [e.status for e in _json_posts(ctx)] == [200, 200, 500, 500, 200, 200, 500, 500]
+    assert [e.status for e in _json_posts(ctx)] == [200, 200, 500, 500, 500, 500]
     findings = _json_findings(ctx)
     assert len(findings) == 1
     assert findings[0].status == STATUS_LIKELY and findings[0].severity == "medium"
@@ -141,7 +141,7 @@ def test_patched_fixture_gives_no_signal(lab):
     ctx = _scan(port, auth_data={"json_tests": [_spec(port)]}).context
     t = _json_tests(ctx)[0]
     assert t["status"] == "EXECUTED" and t["result"] == "NOT_REPRODUCED" and t["result_state"] == "EXECUTED"
-    assert [o.status for o in _json_posts(ctx)] == [200, 200, 400, 200, 200, 400]
+    assert [o.status for o in _json_posts(ctx)] == [200, 200, 400, 400]
     assert _json_findings(ctx) == []
     assert _row(ctx)["status"] == "TESTED_CLEAN"
     _assert_never_confirmed(ctx)
