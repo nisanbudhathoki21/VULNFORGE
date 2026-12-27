@@ -51,7 +51,7 @@ async def _candidate(mode, seed=None, payload_id="JT-01", samples=3):
         port = server.server_address[1]
         payload = next(p for p in FAMILIES["json-type-confusion"] if p.payload_id == payload_id)
         return await R.run_json_candidate(requester_sender(_req(port), "rand"), f"http://127.0.0.1:{port}/api/item",
-                                          "id", "1", [payload], {}, samples=samples)
+                                          "id", "1", [payload], {}, samples=samples, repeat=True)
     finally:
         server.shutdown()
 

@@ -118,6 +118,8 @@ class Requester:
         req_headers: Dict[str, str] = dict(headers or {})
 
         while True:
+            t_iter = time.perf_counter()          # start of this attempt, before any pacing or penalty wait
+            t_wire0: Optional[float] = None       # set immediately before the outbound send
             refusal = self._check_guards(current_url, module, current_method)
             if refusal is not None:
                 refusal.method = current_method
@@ -146,12 +148,14 @@ class Requester:
                     content=current_body.encode("utf-8", "replace") if current_body else None,
                 )
                 try:
+                    t_wire0 = time.perf_counter()
                     resp = await self._client.send(prepared_request, follow_redirects=False, stream=True)
                 except (httpx.TimeoutException, httpx.ConnectError, httpx.ReadError,
                         httpx.RemoteProtocolError) as e:
                     self._errors += 1
                     ex = self._request_error_exchange(prepared_request, e, module,
                         (time.perf_counter() - t0) * 1000)
+                    self._stamp(ex, t_iter, t_wire0)
                     ex.redirect_chain = list(redirect_chain)
                     self._record(ex)
                     return ex
@@ -164,6 +168,7 @@ class Requester:
                         self._errors += 1
                         ex = self._request_error_exchange(prepared_request, e, module,
                             (time.perf_counter() - t0) * 1000)
+                        self._stamp(ex, t_iter, t_wire0)
                         ex.status = resp.status_code
                         ex.reason_phrase = resp.reason_phrase
                         ex.response_headers = dict(resp.headers)
@@ -172,6 +177,7 @@ class Requester:
                         return ex
 
                     duration_ms = (time.perf_counter() - t0) * 1000
+                    wire_ms = (time.perf_counter() - t_wire0) * 1000
                     retry_after = self._parse_retry_after(resp.headers.get("retry-after", ""))
                     self.limiter.report_status(resp.status_code, retry_after)
 
@@ -196,6 +202,7 @@ class Requester:
                         hop = self._to_exchange(current_method,current_url,req_headers,current_body,
                                                 resp,duration_ms,module,error=error,
                                                 response_body=raw_body,response_truncated=truncated)
+                        self._stamp(hop, t_iter, t_wire0, wire_ms)
                         hop.redirect_chain=list(redirect_chain)
                         self._record(hop)
                         if not allowed or redirects >= max_redirects:
@@ -208,6 +215,7 @@ class Requester:
                     ex = self._to_exchange(current_method, current_url, req_headers, current_body,
                                            resp, duration_ms, module,
                                            response_body=raw_body,response_truncated=truncated)
+                    self._stamp(ex, t_iter, t_wire0, wire_ms)
                     ex.redirect_chain = list(redirect_chain)
                     self._record(ex)
                     return ex
@@ -256,6 +264,17 @@ class Requester:
                 return max(0.0, (parsed - datetime.now(timezone.utc)).total_seconds())
             except (TypeError, ValueError, OverflowError):
                 return None
+
+    @staticmethod
+    def _stamp(ex, t_iter: float, t_wire0: Optional[float], wire_ms: Optional[float] = None) -> None:
+        """Record timing that excludes pacing and penalty waits. wire_ms is end-to-end for the attempt when known."""
+        now = time.perf_counter()
+        if t_wire0 is None:
+            ex.wire_ms = None
+            ex.limiter_wait_ms = round((now - t_iter) * 1000, 3)
+            return
+        ex.limiter_wait_ms = round((t_wire0 - t_iter) * 1000, 3)
+        ex.wire_ms = round(wire_ms if wire_ms is not None else (now - t_wire0) * 1000, 3)
 
     def _request_error_exchange(self, request, error, module, duration_ms):
         headers,items,body=self._prepared_request_parts(request)

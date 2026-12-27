@@ -34,17 +34,25 @@ def _kind(text):
 
 
 def _run(fake, **kw):
+    kw.setdefault("repeat", True)     # every multi-request test here is an authorized repeat of a POST
     record = {}
     asyncio.run(R.run_json_candidate(fake, "http://lab/api/item", "id", "7", PAYLOADS, record, **kw))
     return record
 
 
 def test_default_transmission_count_is_unchanged_and_equals_the_logged_requests():
-    # Vulnerable-like: the probe is a 500 that repeats. Default samples=1, probe_samples=1.
+    # Default (no repeat authorization): one probe per payload, no repeat, even when the probe is a 5xx.
     fake = Fake(lambda t, n: _resp(500, '{"error":"x"}') if _kind(t) == "probe" else _resp(200))
-    rec = _run(fake)
+    rec = _run(fake, repeat=False)
     assert rec["sent"] == len(fake.log)
-    # 2 shared (baseline + control) + per payload: probe + repeat (repeat only because 5xx was seen)
+    assert len(fake.log) == 2 + 1 * len(PAYLOADS)
+    assert all(r["repeat"] == "NOT_AUTHORIZED" for r in rec["payload_runs"] if r["result"] == R.RESULT_LIKELY_UNHANDLED)
+
+
+def test_authorized_repeat_adds_one_request_per_5xx_payload():
+    fake = Fake(lambda t, n: _resp(500, '{"error":"x"}') if _kind(t) == "probe" else _resp(200))
+    rec = _run(fake, repeat=True)
+    assert rec["sent"] == len(fake.log)
     assert len(fake.log) == 2 + 2 * len(PAYLOADS)
 
 
@@ -74,12 +82,14 @@ def test_intermittent_5xx_across_probe_samples_is_not_reproducible():
 
 def test_probe_timing_and_pairwise_are_attached_and_descriptive():
     fake = Fake(lambda t, n: _resp(500, '{"error":"x"}', 250.0) if _kind(t) == "probe" else _resp(200, duration=3.0))
-    rec = _run(fake, probe_samples=2)
+    rec = _run(fake, timing_samples=5)                  # timing needs its own explicit policy (P1)
     run = rec["payload_runs"][0]
     assert run["timing"]["decision_use"] == "none"
     assert run["pairwise"]["pairs_total"] >= 1
-    assert run["timing"]["label"] in {"INSUFFICIENT_SAMPLES", "MEASUREMENT_UNRELIABLE", "NO_SHIFT_DETECTED",
-                                      "TIMING_SHIFT_CANDIDATE"}
+    # 5 probe samples plus the authorized repeat of the 5xx: the repeat is a real timed observation, so it is counted.
+    assert run["timing"]["counts"]["control_usable"] == 5 and run["timing"]["counts"]["probe_usable"] == 6
+    assert run["timing"]["label"] == "TIMING_SHIFT_CANDIDATE"   # 250 ms probes vs 3 ms control: a candidate, not proof
+    assert run["result"] == R.RESULT_REPRODUCIBLE            # the timing label never changed the status-code result
 
 
 def test_timing_never_changes_the_result():
@@ -90,6 +100,17 @@ def test_timing_never_changes_the_result():
     b = _run(slow_probe, probe_samples=2)
     assert [r["result"] for r in a["payload_runs"]] == [r["result"] for r in b["payload_runs"]]
     assert a["payload_runs"] and all(r["result"] == R.RESULT_NOT_REPRODUCED for r in a["payload_runs"])
+
+
+def test_timing_policy_never_changes_the_result_even_when_it_is_measured():
+    # Same status and body everywhere; only durations differ. Timing is measured here, and the result must not move.
+    fast = Fake(lambda t, n: _resp(200, duration=3.0))
+    slow_probe = Fake(lambda t, n: _resp(200, duration=900.0 if _kind(t) == "probe" else 3.0))
+    a = _run(fast, timing_samples=5)
+    b = _run(slow_probe, timing_samples=5)
+    assert b["payload_runs"][0]["timing"]["label"] == "TIMING_SHIFT_CANDIDATE"
+    assert [r["result"] for r in a["payload_runs"]] == [r["result"] for r in b["payload_runs"]]
+    assert all(r["result"] == R.RESULT_NOT_REPRODUCED for r in b["payload_runs"])
 
 
 def test_unstable_control_blocks_all_probes_and_counts_only_shared_requests():

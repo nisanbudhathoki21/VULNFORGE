@@ -24,6 +24,9 @@ from .stability import ConfigError, validate_samples
 
 STATE_CHANGING_JSON_METHODS = frozenset({"POST", "PUT", "PATCH"})
 MAX_BODY_PARSE_BYTES = 65536
+MIN_TIMING_SAMPLES = 5        # equals the timing policy minimum (research/timing.py DEFAULT_POLICY.min_samples)
+MAX_TIMING_SAMPLES = 12
+MAX_CANDIDATE_REQUESTS = 120  # per candidate, across baseline, control, probes and the optional repeat
 NOT_TESTED = "NOT_TESTED"
 MANUAL = "MANUAL_VERIFICATION_REQUIRED"
 
@@ -37,7 +40,9 @@ class Candidate:
     baseline_source: str    # "explicit-spec" | "observed-form-example" | "observed-request-body"
     source: str             # "explicit-spec" | "html-form" | "recorded-request"
     consent: bool
-    stability_samples: int = 1   # identical baseline and control samples; > 1 repeats state-changing requests (explicit opt-in)
+    stability_samples: int = 1   # identical baseline and control samples (1 to 4)
+    timing_samples: int = 0      # 0 = timing not measured; otherwise control and probe timing samples (5 to 12)
+    repeat_state_changing: bool = False   # explicit opt-in: repeated state-changing requests may be sent
 
     @property
     def key(self) -> Tuple[str, str, str]:
@@ -46,6 +51,20 @@ class Candidate:
     @property
     def endpoint(self) -> str:
         return self.request_url
+
+
+def sampling_plan(stability_samples: int, timing_samples: int, payload_count: int, repeat_authorized: bool) -> Dict[str, Any]:
+    """Worst-case transmissions for one candidate. This is the number reserved against the scan's request budget.
+
+    Baseline and control get the same count, n, so both stability and timing see identical sampling.
+    Each payload sends `probes` probes (at least one), plus one repeat only when the operator authorized repeats.
+    """
+    n = max(int(stability_samples), int(timing_samples))
+    probes = max(1, int(timing_samples))
+    repeat = 1 if repeat_authorized else 0
+    total = 2 * n + payload_count * (probes + repeat)  # a repeat is sent only after a 5xx; this is the worst case
+    return {"baseline_samples": n, "control_samples": n, "probes_per_payload": probes,
+            "repeat_per_payload": repeat, "max_requests": total}
 
 
 def _strip(url: str) -> str:
@@ -93,13 +112,33 @@ def parse_explicit_specs(auth_data: Dict[str, Any]) -> Tuple[List[Dict[str, Any]
             reason = f"{label}: baseline must be a JSON number; a non-numeric baseline is not tested"
         else:
             raw_samples = item.get("stability_samples", 1)
+            raw_timing = item.get("timing_samples", 0)
+            raw_repeat = item.get("repeat_state_changing", False)
+            reason = None
             try:
                 samples = validate_samples(raw_samples)
             except ConfigError as exc:
-                reason = f"{label}: {exc}"
-            else:
+                samples, reason = 1, f"{label}: {exc}"
+            if reason is None and (isinstance(raw_timing, bool) or not isinstance(raw_timing, int)
+                                   or not (raw_timing == 0 or MIN_TIMING_SAMPLES <= raw_timing <= MAX_TIMING_SAMPLES)):
+                reason = (f"{label}: timing_samples must be 0 (not measured) or an integer from "
+                          f"{MIN_TIMING_SAMPLES} to {MAX_TIMING_SAMPLES}")
+            if reason is None and not isinstance(raw_repeat, bool):
+                reason = f"{label}: repeat_state_changing must be true or false"
+            if reason is None:
+                repeat_ok = bool(raw_repeat)
+                if max(samples, raw_timing) > 1 and not repeat_ok:
+                    reason = (f"{label}: stability_samples or timing_samples above 1 repeat a state-changing request; "
+                              "set \"repeat_state_changing\": true to authorize the repeats")
+                else:
+                    plan = sampling_plan(samples, raw_timing, 2, repeat_ok)
+                    if plan["max_requests"] > MAX_CANDIDATE_REQUESTS:
+                        reason = (f"{label}: the sampling plan needs up to {plan['max_requests']} requests for one "
+                                  f"candidate; the cap is {MAX_CANDIDATE_REQUESTS}")
+            if reason is None:
                 accepted.append({"request_url": _strip(url), "method": method, "field": field.strip(),
-                                 "baseline": _literal(baseline), "stability_samples": samples})
+                                 "baseline": _literal(baseline), "stability_samples": samples,
+                                 "timing_samples": raw_timing, "repeat_state_changing": repeat_ok})
                 continue
         rejected.append({"source": "explicit-spec", "endpoint": _strip(url) if parts.hostname else url,
                          "parameter": str(field or ""), "method": method, "reason": reason, "state": NOT_TESTED})
@@ -156,7 +195,8 @@ def discover(ctx) -> Tuple[List[Candidate], List[Dict[str, Any]]]:
 
     for spec in explicit_raw:
         add(Candidate(spec["request_url"], spec["method"], spec["field"], spec["baseline"],
-                      "explicit-spec", "explicit-spec", True, spec["stability_samples"]))
+                      "explicit-spec", "explicit-spec", True, spec["stability_samples"],
+                      spec["timing_samples"], spec["repeat_state_changing"]))
 
     for param in getattr(ctx, "parameters", {}).values():
         if getattr(param, "location", "") != "json":

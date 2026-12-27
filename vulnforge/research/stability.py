@@ -67,7 +67,9 @@ def observation(kind: str, exchange: Dict[str, Any], *, sample_index: int = 0, a
     return {
         "kind": kind, "sample_index": sample_index, "attempt": attempt,
         "status": status, "error": error, "exchange_id": exchange.get("exchange_id") or "",
-        "duration_ms": exchange.get("duration_ms"), "fingerprint": fp,
+        # Timing excludes the scanner's own pacing and penalty waits when the transport recorded wire_ms.
+        "duration_ms": exchange.get("wire_ms", exchange.get("duration_ms")), "fingerprint": fp,
+        "limiter_wait_ms": exchange.get("limiter_wait_ms"),
     }
 
 
@@ -78,10 +80,17 @@ async def _send(send: Sender, method: str, url: str, headers: Dict[str, str], bo
     return result
 
 
+MAX_COLLECT = 12   # timing policy ceiling (research/json_candidates.py); stability config stays at MAX_SAMPLES
+
+
 async def collect(send: Sender, method: str, url: str, headers: Dict[str, str], body: Optional[bytes], *,
                   kind: str, n: int, out: List[Dict[str, Any]], retries: int = 0) -> None:
-    """Append `n` observations to `out`. If an exception escapes (budget, stop, cancel), `out` keeps what was done."""
-    validate_samples(n)
+    """Append `n` observations to `out`. If an exception escapes (budget, stop, cancel), `out` keeps what was done.
+
+    Retries apply only to idempotent methods and only after a transport error. `retries` defaults to 0, so POST,
+    PUT, PATCH and DELETE are never retried, whatever the caller passes."""
+    if isinstance(n, bool) or not isinstance(n, int) or not (1 <= n <= MAX_COLLECT):
+        raise ConfigError(f"sample count must be an integer from 1 to {MAX_COLLECT}")
     method = method.upper()
     for i in range(n):
         attempt = 0

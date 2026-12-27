@@ -174,6 +174,10 @@ class HttpExchange:
     response_version: str = "HTTP/1.1"
     response_body: str = ""
     duration_ms: float = 0.0
+    # Timing that excludes the scanner's own waits. wire_ms covers the outbound attempt only (send through body read).
+    # limiter_wait_ms is the pacing and Retry-After wait before that attempt. Both are None when no attempt was made.
+    wire_ms: Optional[float] = None
+    limiter_wait_ms: Optional[float] = None
     error: Optional[str] = None
     module: str = ""
     redirect_chain: List[Dict[str, Any]] = field(default_factory=list)

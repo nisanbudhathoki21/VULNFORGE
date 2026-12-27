@@ -102,3 +102,28 @@ def test_reported_effect_range_is_the_interquartile_gap():
     r = analyse(_obs(FAST, "c"), _obs(SLOW, "p"))
     assert r["effect_range_ms"][0] > 0          # ranges do not cross zero for a candidate
     assert r["effect_range_ms"][0] <= r["effect_ms"] <= r["effect_range_ms"][1]
+
+
+def test_ordinary_jitter_on_a_fast_group_is_not_trimmed():
+    # Real measurements from the lab: 3 ms responses with about 0.3 ms spread. Nothing here is an outlier.
+    fast = [2.78, 2.66, 2.71, 2.92, 2.97]
+    kept, removed, _ = trim_outliers(_obs(fast), 3.5, 1.0)
+    assert removed == [] and len(kept) == 5
+
+
+def test_a_large_spike_is_still_trimmed_with_the_resolution_floor():
+    kept, removed, _ = trim_outliers(_obs([3.0, 3.1, 2.9, 3.2, 3.0, 405.0]), 3.5, 1.0)
+    assert [v for v, _ in removed] == [405.0] and len(kept) == 5
+
+
+def test_a_single_timing_observation_never_confirms_even_when_it_is_the_only_slow_one():
+    # Six probe samples, one of them a 405 ms spike: the spike is trimmed and no shift remains.
+    r = analyse(_obs([3.0, 3.1, 2.9, 3.2, 3.0]), _obs([405.0, 3.0, 3.1, 2.9, 3.2, 3.0]))
+    assert r["label"] == "NO_SHIFT_DETECTED" and r["decision_use"] == "none"
+
+
+def test_a_spike_that_leaves_fewer_than_the_minimum_is_explained_as_insufficient():
+    # Five samples with one trimmed leaves four: the minimum (5) is not met, so the label says so.
+    r = analyse(_obs([3.0, 3.1, 2.9, 3.2, 3.0]), _obs([405.0, 3.0, 3.1, 2.9, 3.2]))
+    assert r["label"] == "INSUFFICIENT_SAMPLES" and r["probe"]["n_kept"] == 4
+

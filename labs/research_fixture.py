@@ -39,15 +39,25 @@ MODES = {"vulnerable", "patched", "always500", "flaky-once",
          # entropy (random.SystemRandom) when it is not, so unseeded runs really differ.
          "randomized", "intermittent-random", "variable-size",
          # Timing behaviour. Durations come from the server side only.
-         "timing-leak", "timing-noise"}
+         "timing-leak", "timing-noise",
+         # Deterministic timing and transport modes for the sampling-policy and safe-execution tests.
+         "timing-spike",      # the first unexpected-type probe is slow (400 ms); the rest are fast
+         "timing-only",       # unexpected-type probes are slow (250 ms) but handled with 400 (no 5xx)
+         "drop-every-third"}  # every third POST /api/item closes the connection without a response
 INTERMITTENT_503_PROBABILITY = 0.3
 CSP = "default-src 'self'"
 
 
-def create_research_server(mode: str, port: int = 0, seed=None):
+def create_research_server(mode: str, port: int = 0, seed=None, on_post=None):
+    """Start a loopback fixture. `server.hits` counts requests RECEIVED (the ground truth for transmission tests).
+
+    `on_post(count)` runs after each POST body is read and before it is answered; `count` is the 1-based number of
+    POST /api/item requests received so far. Tests use it to stop a scan at an exact request.
+    """
     if mode not in MODES:
         raise ValueError(mode)
-    counters = {"unexpected": 0, "valid": 0}
+    counters = {"unexpected": 0, "valid": 0, "posts": 0}
+    hits = {"GET": 0, "POST": 0}
     lock = threading.Lock()
     rng = random.Random(seed) if seed is not None else random.SystemRandom()
 
@@ -66,6 +76,8 @@ def create_research_server(mode: str, port: int = 0, seed=None):
             self.wfile.write(data)
 
         def do_GET(self):
+            with lock:
+                hits["GET"] += 1
             parts = urlsplit(self.path)
             q = parse_qs(parts.query, keep_blank_values=True).get("q", [""])[0]
             if parts.path == "/search":
@@ -94,8 +106,18 @@ def create_research_server(mode: str, port: int = 0, seed=None):
             parts = urlsplit(self.path)
             length = int(self.headers.get("Content-Length") or 0)
             raw = self.rfile.read(length).decode("utf-8", "replace")
+            with lock:
+                hits["POST"] += 1
             if parts.path != "/api/item":
                 return self._send(404, "text/plain", "not found")
+            with lock:
+                counters["posts"] += 1
+                post_count = counters["posts"]
+            if on_post is not None:
+                on_post(post_count)
+            if mode == "drop-every-third" and post_count % 3 == 0:
+                self.close_connection = True          # no response: the client sees a transport error
+                return
             if mode == "timing-noise":
                 with lock:
                     delay = rng.uniform(0.0, 0.06)
@@ -164,6 +186,16 @@ def create_research_server(mode: str, port: int = 0, seed=None):
             if mode == "timing-leak":
                 time.sleep(0.25)                       # the unexpected-type path is slow (the leak)
                 return self._send(500, "application/json", '{"error":"internal"}')
+            if mode == "timing-spike":
+                with lock:
+                    counters["unexpected"] += 1
+                    first = counters["unexpected"] == 1
+                if first:
+                    time.sleep(0.4)                    # one slow observation among fast ones
+                return self._send(500, "application/json", '{"error":"internal"}')
+            if mode == "timing-only":
+                time.sleep(0.25)                       # slow, but handled: a 400, not a 5xx
+                return self._send(400, "application/json", '{"error":"id must be a number"}')
             if mode == "timing-noise":
                 return self._send(500, "application/json", '{"error":"internal"}')
             if mode == "header-drift":
@@ -172,5 +204,7 @@ def create_research_server(mode: str, port: int = 0, seed=None):
             return self._send(500, "application/json", '{"error":"internal"}')
 
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    server.hits = hits
+    server.counters = counters
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server

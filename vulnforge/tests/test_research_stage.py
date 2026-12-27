@@ -10,6 +10,7 @@ import pytest
 from vulnforge.research import runner as R
 from vulnforge.research.corpus import FAMILIES
 from vulnforge.research.layers import build_layers, check_layers
+from vulnforge.research.stability import ConfigError
 
 PAYLOADS = list(FAMILIES["json-type-confusion"])
 JSON = "application/json"
@@ -74,9 +75,18 @@ def test_baseline_and_control_are_sent_once_not_once_per_payload():
 
 
 def test_request_count_scales_with_samples():
-    fake = Fake(_probe_status_pick(400))
-    _run(fake, samples=3, repeat=False)
-    assert len(fake.calls) == 2 * 3 + 2 * 1 * 2 - 2          # 6 baseline/control + 2 probes (no repeat)
+    # Repeated samples of a POST are repeated state-changing requests: refused without the operator's opt-in.
+    refused = Fake(_probe_status_pick(400))
+    try:
+        _run(refused, samples=3, repeat=False)
+        raise AssertionError("3 samples without repeat_authorized must be refused")
+    except ConfigError:
+        pass
+    assert refused.calls == []                                # nothing transmitted
+    authorized = Fake(_probe_status_pick(400))
+    _run(authorized, samples=3, repeat=True)
+    # 3 baseline + 3 control + 1 probe per payload. A repeat is sent only after a 5xx probe, and this probe is a 400.
+    assert len(authorized.calls) == 2 * 3 + 2 * 1
 
 
 def test_probes_are_not_sent_when_the_baseline_is_unstable():

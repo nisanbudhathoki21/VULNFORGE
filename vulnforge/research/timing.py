@@ -59,24 +59,33 @@ def _quartiles(values: Sequence[float]) -> Tuple[float, float]:
     return q(0.25), q(0.75)
 
 
-def trim_outliers(obs: Sequence[Obs], cutoff: float = 3.5) -> Tuple[List[Obs], List[Obs], bool]:
-    """Return (kept, removed, mad_zero). Removes values whose modified z-score exceeds the cutoff."""
+RELATIVE_MAD_FLOOR = 0.02   # fraction of the median; keeps ordinary scheduler jitter from looking like an outlier
+
+
+def trim_outliers(obs: Sequence[Obs], cutoff: float = 3.5, floor_ms: float = 0.0) -> Tuple[List[Obs], List[Obs], bool]:
+    """Return (kept, removed, mad_zero). Removes values whose modified z-score exceeds the cutoff.
+
+    The scale (MAD) is floored at `floor_ms` (the measurement resolution) and at RELATIVE_MAD_FLOOR of the median.
+    Without a floor, a group of 3 ms responses with 0.1 ms spread treats 0.5 ms of ordinary jitter as an outlier and
+    discards samples that are real. A large spike (hundreds of ms against a few ms) is still removed.
+    `mad_zero` reports only whether the raw MAD was zero."""
     if not obs:
         return [], [], False
     values = [v for v, _ in obs]
     med = statistics.median(values)
-    mad = statistics.median([abs(v - med) for v in values])
+    mad_raw = statistics.median([abs(v - med) for v in values])
+    mad = max(mad_raw, floor_ms, RELATIVE_MAD_FLOOR * abs(med))
     if mad == 0:
         return list(obs), [], True
     kept, removed = [], []
     for v, eid in obs:
         z = 0.6745 * (v - med) / mad
         (removed if abs(z) > cutoff else kept).append((v, eid))
-    return kept, removed, False
+    return kept, removed, mad_raw == 0
 
 
 def group_stats(obs: Sequence[Obs], policy: TimingPolicy = DEFAULT_POLICY) -> Dict[str, Any]:
-    kept, removed, mad_zero = trim_outliers(obs, policy.outlier_cutoff)
+    kept, removed, mad_zero = trim_outliers(obs, policy.outlier_cutoff, policy.resolution_ms)
     values = [v for v, _ in kept]
     out: Dict[str, Any] = {
         "n_raw": len(obs), "n_kept": len(kept),

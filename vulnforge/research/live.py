@@ -21,6 +21,8 @@ def requester_sender(requester, module: str) -> Callable[..., Awaitable[Dict[str
             "exchange_id": exchange.exchange_id,
             "headers": dict(exchange.response_headers or {}),
             "duration_ms": float(exchange.duration_ms or 0.0),
+            "wire_ms": exchange.wire_ms,
+            "limiter_wait_ms": exchange.limiter_wait_ms,
             # Hop summary only (status, host change, destination). Destinations are digested by the fingerprint.
             "redirects": [dict(h) for h in (exchange.redirect_chain or [])],
         }
