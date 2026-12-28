@@ -3,7 +3,7 @@
 
   const routeTitles = {
     dashboard: 'Dashboard', 'new-scan': 'New scan', scans: 'Scans & history',
-    targets: 'Targets', endpoints: 'Endpoints', parameters: 'Parameters', research: 'Research model', technologies: 'Technologies',
+    targets: 'Targets', endpoints: 'Endpoints', parameters: 'Parameters', research: 'Research model', agent: 'Assessment agent', technologies: 'Technologies',
     findings: 'Findings', verified: 'Verified findings', evidence: 'Evidence',
     reports: 'Reports', traffic: 'HTTP traffic', repeater: 'Repeater', console: 'Live console',
     utilities: 'Utilities', events: 'Scan events', settings: 'Settings', 'scan-live': 'Scan progress'
@@ -50,6 +50,7 @@
     if (route !== 'events' && state.storedEventSource) { state.storedEventSource.close(); state.storedEventSource=null; }
     if (route === 'events') loadEventsPage();
     if (route === 'settings') loadSettingsPage();
+    if (route === 'agent' && window.VulnForgeAgent) window.VulnForgeAgent.load();
     if (route === 'repeater') loadRepeaterHistory();
     if (route !== 'traffic' && state.trafficRefreshTimer) {
       clearInterval(state.trafficRefreshTimer);
@@ -923,6 +924,65 @@
     }catch(error){tableMessage(body,6,`Could not load stored parameters: ${error.message}`);}
   }
 
+  // Structured view of stored research records. Text only (textContent); never innerHTML. Shows stored summaries
+  // and typed differences; it never shows response bodies, token values or key material (none are stored).
+  function structuredRow(list,label,value){
+    const dt=document.createElement('dt');dt.textContent=label;const dd=document.createElement('dd');
+    if(Array.isArray(value)){if(!value.length)dd.textContent='None recorded';else{const ul=document.createElement('ul');value.forEach(v=>{const li=document.createElement('li');li.textContent=typeof v==='string'?v:JSON.stringify(v);ul.append(li);});dd.append(ul);}}
+    else if(value&&typeof value==='object'){dd.textContent=Object.keys(value).length?Object.entries(value).map(([k,v])=>`${k}: ${v}`).join(' · '):'None recorded';}
+    else dd.textContent=(value===undefined||value===null||value==='')?'Not recorded':String(value);
+    list.append(dt,dd);
+  }
+  function structuredSection(panel,title,note){
+    const section=document.createElement('div');section.className='research-structured-section';const h=document.createElement('h3');h.textContent=title;section.append(h);
+    if(note){const p=document.createElement('p');p.className='muted';p.textContent=note;section.append(p);}
+    const list=document.createElement('dl');list.className='research-structured-list';section.append(list);panel.append(section);return list;
+  }
+  function renderStructuredResearch(kind,item){
+    const panel=byId('research-structured');panel.hidden=false;panel.replaceChildren();
+    const heading=document.createElement('h2');
+    if(kind==='differentials'){
+      heading.textContent=`Differential · ${item.field_path||item.test_id||'stored record'}`;panel.append(heading);
+      const value=item.value||{};const pvc=value.probe_vs_control||{};
+      const list=structuredSection(panel,'Probe against control','Descriptive comparison. A difference is never a verdict; only the status-code rule decides a result.');
+      structuredRow(list,'Test',item.test_id);structuredRow(list,'Comparable',value.comparable===false?'No: digests use different key ids':'Yes');
+      structuredRow(list,'Status (control → probe)',pvc.status?`${pvc.status.baseline} → ${pvc.status.other}`:'Not recorded');
+      structuredRow(list,'Dynamic paths excluded',value.dynamic_paths_excluded||[]);
+      const diffs=Array.isArray(pvc.differences)?pvc.differences:[];
+      const dl=structuredSection(panel,'Typed differences (probe against control)','Security-relevant means a reviewer should look. It does not confirm anything.');
+      if(!diffs.length)structuredRow(dl,'Differences','None recorded');
+      diffs.forEach(d=>structuredRow(dl,`${d.category}${d.security_relevant?' (security-relevant)':' (not security-relevant)'}`,d.detail||''));
+      return;
+    }
+    if(kind!=='tests'){panel.hidden=true;return;}
+    const s=item.summary||{};
+    heading.textContent=`Test · ${item.test_id||'stored record'}`;panel.append(heading);
+    const outcome=structuredSection(panel,'Outcome','A result is INCONCLUSIVE when the baseline or control is unstable or missing. Verification stays separate from detection.');
+    structuredRow(outcome,'Status',item.status);structuredRow(outcome,'Reproduction',item.reproduction_status);
+    structuredRow(outcome,'Claim status',item.claim_status||item.result_status);structuredRow(outcome,'Verification',item.impact_proven===true?'Recorded as proven':'Not verified by this check');
+    structuredRow(outcome,'Inconclusive reasons',s.inconclusive_reasons||[]);
+    const stab=structuredSection(panel,'Baseline stability and confidence','Repeated identical requests. Dynamic fields are expected; unstable status or content type blocks decisions.');
+    structuredRow(stab,'Baseline verdict',s.baseline_stability||'NOT_RUN');structuredRow(stab,'Baseline confidence',s.baseline_confidence||'NONE');
+    structuredRow(stab,'Control verdict',s.control_stability||'NOT_RUN');structuredRow(stab,'Samples requested',s.samples_requested);
+    structuredRow(stab,'Probe samples',s.probe_samples);
+    const cmp=structuredSection(panel,'Control and probe comparison','Security-relevant differences are typed; they are not proof of a vulnerability.');
+    structuredRow(cmp,'Probe against control (categories)',s.probe_vs_control_differences||[]);
+    structuredRow(cmp,'Security-relevant categories',s.security_relevant_differences||[]);
+    const pw=structuredSection(panel,'Pairwise comparison','CONSISTENT: present in every control×probe pair. INTERMITTENT: present in some pairs only.');
+    const pairwise=s.pairwise||{};const entries=Object.entries(pairwise);
+    if(!entries.length)structuredRow(pw,'Pairwise','Not recorded');
+    entries.forEach(([pid,p])=>{structuredRow(pw,`Payload ${pid} · status flags`,p.status_flags||[]);
+      (p.differences||[]).forEach(d=>structuredRow(pw,`${pid} · ${d.category}`,`${d.classification} (${d.pairs_with}/${d.pairs_total} pairs)${d.security_relevant?' · security-relevant':''}`));});
+    const tm=structuredSection(panel,'Timing','Descriptive only. A timing label never confirms a vulnerability and is never used for a decision.');
+    const timing=s.timing||{};if(!Object.keys(timing).length)structuredRow(tm,'Timing','Not recorded');
+    Object.entries(timing).forEach(([pid,label])=>structuredRow(tm,`Payload ${pid}`,label));
+    const ev=structuredSection(panel,'Evidence references','Exchange identifiers only. Response bodies are not stored in these records.');
+    const refs=(Array.isArray(item.observations)?item.observations:[]).map(o=>o.exchange_id).filter(Boolean);
+    structuredRow(ev,'Exchange identifiers',refs.slice(0,20));
+    if(refs.length>20)structuredRow(ev,'Further exchanges',`${refs.length-20} not listed`);
+    structuredRow(ev,'Layer violations',(item.layer_violations||[]).length);
+  }
+
   function renderResearchRows() {
     const body=byId('research-table-body'),query=byId('research-search').value.trim().toLowerCase();
     const rows=state.researchItems.filter(item=>!query||JSON.stringify(item).toLowerCase().includes(query));
@@ -934,7 +994,7 @@
       const status=item.status||item.state||item.type||item.category||item.asset_type||item.object_type||'stored record';
       const summary=item.reason||item.summary||item.title||item.description||item.url||item.endpoint||item.message||item.name||item.field_path||'Open structured record';
       appendCell(row,identity);appendCell(row,status);appendCell(row,summary);
-      const select=()=>{byId('research-detail').textContent=JSON.stringify(item,null,2);};
+      const select=()=>{byId('research-detail').textContent=JSON.stringify(item,null,2);renderStructuredResearch(byId('research-kind-select').value,item);};
       row.addEventListener('click',select);row.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();select();}});body.append(row);
     });
   }

@@ -14,13 +14,16 @@ def test_loader_reports_import_failure_and_continues(monkeypatch):
             raise RuntimeError("simulated import failure")
 
         class HealthyPlugin(base.DetectorPlugin):
-            id = "test-healthy-plugin"
+            id = "vf2-test-healthy-plugin"
+            description = "Healthy test plugin"
             def run(self, ctx):
                 return []
         base.register(HealthyPlugin)
 
     monkeypatch.setattr(importlib, "import_module", fake_import)
-    errors = []
-    plugins = base.load_builtin_plugins(on_error=lambda name, exc: errors.append((name, str(exc))))
-    assert [plugin.id for plugin in plugins] == ["test-healthy-plugin"]
-    assert errors == [("vulnforge.plugins.broken_plugin", "simulated import failure")]
+    issues = []
+    report = base.load_plugin_report(on_issue=issues.append)
+    assert [plugin.id for plugin in report.plugins] == ["vf2-test-healthy-plugin"]
+    assert len(issues) == 1
+    assert issues[0].module == "vulnforge.plugins.broken_plugin"
+    assert "simulated import failure" in issues[0].message

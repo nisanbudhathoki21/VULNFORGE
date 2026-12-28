@@ -174,6 +174,10 @@ class HttpExchange:
     response_version: str = "HTTP/1.1"
     response_body: str = ""
     duration_ms: float = 0.0
+    # Timing that excludes the scanner's own waits. wire_ms covers the outbound attempt only (send through body read).
+    # limiter_wait_ms is the pacing and Retry-After wait before that attempt. Both are None when no attempt was made.
+    wire_ms: Optional[float] = None
+    limiter_wait_ms: Optional[float] = None
     error: Optional[str] = None
     module: str = ""
     redirect_chain: List[Dict[str, Any]] = field(default_factory=list)
@@ -210,6 +214,9 @@ class Parameter:
     classifications: List[str] = field(default_factory=list)
     source: str = "html"
     confidence: float = 0.7
+    # Concrete URL a request can be sent to. `endpoint_url` is a shape key (path segments and query values
+    # collapsed) and must not be used for requests. Empty when no concrete URL was observed.
+    request_url: str = ""
     def key(self) -> str: return f"{self.method}:{self.endpoint_url}:{self.location}:{self.name}"
     def to_dict(self) -> Dict[str, Any]: return asdict(self)
 
@@ -302,6 +309,7 @@ class Finding:
     created_at: float = field(default_factory=time.time)
     simple_summary: str = ""
     why_it_matters: str = ""
+    fingerprint: str = ""
     def __post_init__(self):
         legacy={"candidate":"CANDIDATE","needs_verification":"CANDIDATE",
                 "likely":"REPRODUCED","false_positive":"KILLED",
@@ -362,6 +370,8 @@ class ScanContext:
     security_properties: List[SecurityProperty] = field(default_factory=list)
     phases: List[Any] = field(default_factory=list)
     js_analyzed: int = 0
+    plugin_executions: List[Any] = field(default_factory=list)
+    plugin_load_issues: List[Any] = field(default_factory=list)
     _listeners: List[Any] = field(default_factory=list, repr=False)
     def on_event(self, fn) -> None: self._listeners.append(fn)
     def emit(self, kind: str, message: str, **data) -> None:

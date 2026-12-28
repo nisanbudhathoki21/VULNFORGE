@@ -32,7 +32,7 @@ def test_result_status(record: Dict[str, Any]) -> str:
         return "UNSUPPORTED"
     if status in {"INFORMATIONAL", "HARDENING"}:
         return "INFORMATIONAL"
-    if status in {"INCOMPLETE", "UNTESTABLE", "ERROR", "FAILED"}:
+    if status in {"INCOMPLETE", "UNTESTABLE", "ERROR", "FAILED", "INTERRUPTED"}:
         return "UNTESTABLE"
     if status in {"NOT_RUN", "BLOCKED", "SKIPPED", "NOT_SELECTED"}:
         return "SKIPPED"
@@ -58,9 +58,9 @@ def class_result_status(row: Dict[str, Any]) -> str:
         return "UNSUPPORTED"
     if status in {"CONFIRMED", "VERIFIED"} or int(row.get("verified", 0)) > 0:
         return "CONFIRMED"
-    if status in {"KILLED", "TESTED_CLEAN"}:
+    if status == "KILLED":
         return "KILLED"
-    if (status in {"INCONCLUSIVE", "UNCONFIRMED", "OBSERVATION_ONLY"}
+    if (status in {"INCONCLUSIVE", "UNCONFIRMED", "OBSERVATION_ONLY", "PASSIVE_NO_INDICATOR"}
             or int(row.get("inconclusive", 0)) > 0
             or int(row.get("reproduced_observations", 0)) > 0):
         return "UNCONFIRMED"

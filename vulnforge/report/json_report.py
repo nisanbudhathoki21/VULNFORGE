@@ -167,6 +167,8 @@ def build_report_dict(scan) -> Dict[str, Any]:
         "api_inventory": getattr(ctx,"api_inventory",[]),
         "api_documents": getattr(ctx,"api_documents",[]),
         "vulnerability_matrix": class_records,
+        "plugin_executions": list(getattr(ctx, "plugin_executions", []) or []),
+        "plugin_load_issues": list(getattr(ctx, "plugin_load_issues", []) or []),
         "live_observations": getattr(ctx,"live_observations",[]),
         "live_state_counts": getattr(ctx,"live_state_counts",{}),
         "hypotheses": _records(getattr(ctx, "hypotheses", [])),

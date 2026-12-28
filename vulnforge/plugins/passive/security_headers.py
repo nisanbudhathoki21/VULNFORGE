@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Dict, List
 
-from ...core.models import Finding, EvidenceItem, ScanContext, STATUS_LIKELY
+from ...core.models import Finding, EvidenceItem, ScanContext, STATUS_CANDIDATE
 from ..base import DetectorPlugin, register
 
 # Header/cookie-flag presence is read directly off a response VulnForge already
@@ -86,12 +86,12 @@ class SecurityHeadersPlugin(DetectorPlugin):
                              f"exploitable vulnerability."),
                 endpoint=examples.get(header, ""),
                 confidence=self.confidence_base,
-                status=STATUS_LIKELY,
+                status=STATUS_CANDIDATE,
                 evidence=[EvidenceItem(
                     description=f"{header} absent on {coverage} of crawled HTML pages",
                     response_summary=f"example: GET {examples.get(header, '?')} — header not present")],
                 remediation=self.remediation,
-                references=self.references, cwe=self.cwe, owasp=self.owasp,
+                references=list(self.references), cwe=self.cwe, owasp=self.owasp,
                 source_plugin=self.id,
                 simple_summary=f"The site does not send the '{header}' protection header.",
                 why_it_matters=("Browsers get less guidance on how to safely handle the site, "
@@ -143,7 +143,7 @@ class CookieFlagsPlugin(DetectorPlugin):
                 description=(f"The cookie '{name}' was set with: {', '.join(sorted(problems))}. "
                              f"Cookies are redacted from findings; only the name is shown."),
                 confidence=self.confidence_base,
-                status=STATUS_LIKELY,
+                status=STATUS_CANDIDATE,
                 evidence=[EvidenceItem(description=f"Set-Cookie {name}=… ({', '.join(sorted(problems))})")],
                 remediation=self.remediation, cwe="CWE-614", owasp=self.owasp,
                 source_plugin=self.id,

@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
+import hmac
 import ipaddress
 import json
 import os
@@ -19,14 +20,49 @@ import uuid
 from pathlib import Path
 from typing import Any, Dict, Optional
 from fastapi import FastAPI, HTTPException, Query, Request, Response
-from fastapi.responses import HTMLResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 app=FastAPI(title="VulnForge Security Assessment Dashboard",version="0.4.0")
+
+# Batch 7 self-security: the dashboard has no user accounts. Two controls bound who can reach it.
+#  1. Host allowlist (DNS-rebinding defense): only loopback names, plus names listed in
+#     VULNFORGE_DASHBOARD_ALLOWED_HOSTS, are served. Any other Host header gets 421.
+#  2. Optional bearer token (VULNFORGE_DASHBOARD_TOKEN): required on every /api/ route when set.
+#     A non-loopback bind refuses to start without a token (see main()).
+_LOOPBACK_NAMES = frozenset({"127.0.0.1", "localhost", "[::1]"})
+
+
+def _allowed_host_names():
+    names = set(_LOOPBACK_NAMES)
+    names.update(h.strip().lower() for h in os.environ.get("VULNFORGE_DASHBOARD_ALLOWED_HOSTS", "").split(",") if h.strip())
+    return names
+
+
+def _host_name(header_value: str) -> str:
+    value = (header_value or "").strip().lower()
+    if value.startswith("["):
+        return value.split("]", 1)[0] + "]"
+    return value.rsplit(":", 1)[0] if value.count(":") == 1 else value
+
+
+@app.middleware("http")
+async def _dashboard_guard(request, call_next):
+    if _host_name(request.headers.get("host", "")) not in _allowed_host_names():
+        return JSONResponse({"detail": "Host header is not allowed for this dashboard."}, status_code=421)
+    token = os.environ.get("VULNFORGE_DASHBOARD_TOKEN", "")
+    if token and request.url.path.startswith("/api/"):
+        auth = request.headers.get("authorization", "")
+        supplied = auth[7:] if auth.lower().startswith("bearer ") else ""
+        if not hmac.compare_digest(supplied.encode("utf-8"), token.encode("utf-8")):
+            return JSONResponse({"detail": "Dashboard token required."}, status_code=401)
+    return await call_next(request)
 V2_SCAN_RUNS: Dict[str,Dict[str,Any]]={}
 STATIC_DIR=str(Path(__file__).with_name("dashboard_static"))
 app.mount("/static",StaticFiles(directory=STATIC_DIR),name="static")
+from vulnforge.agent.api import router as _agent_router  # Batch 9: assessment agent routes
+app.include_router(_agent_router)
 
 class RepeaterRequest(BaseModel):
     raw_request: str
@@ -722,6 +758,8 @@ def main():
     import uvicorn
     host=os.environ.get("HOST","127.0.0.1")
     port=int(os.environ.get("PORT","8000"))
+    if host.strip().lower() not in ("127.0.0.1","localhost","::1") and not os.environ.get("VULNFORGE_DASHBOARD_TOKEN"):
+        raise SystemExit("Refusing to bind the dashboard to a non-loopback address without VULNFORGE_DASHBOARD_TOKEN.")
     uvicorn.run(app,host=host,port=port,reload=False)
 
 

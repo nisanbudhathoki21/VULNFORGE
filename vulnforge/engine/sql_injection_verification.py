@@ -83,8 +83,15 @@ def _database_errors(body: str) -> List[str]:
     return [name for name,pattern in _DATABASE_ERROR_PATTERNS if pattern.search(text)]
 
 
+# Query-like parameter names most likely to reach a SQL query. Ranked before the bounded cap.
+SQL_PRIORITY_PARAMETERS=frozenset({"q","query","search","term","keyword","id","filter","sort","order","category"})
+
 def collect_sql_injection_candidates(ctx) -> List[Dict[str,Any]]:
-    """Return deduplicated leads from observed, in-scope endpoint parameters."""
+    """Return deduplicated leads from observed, in-scope endpoint parameters.
+
+    All eligible leads are collected first, then ranked (query-like names first, stable within each rank),
+    and only then capped. Capping during collection would let alphabetical URL order decide which leads run.
+    """
     candidates=[]; seen=set()
     for endpoint in sorted(ctx.endpoints.values(),key=lambda item:(item.url,item.method)):
         for parameter in getattr(endpoint,"params",[]):
@@ -95,8 +102,8 @@ def collect_sql_injection_candidates(ctx) -> List[Dict[str,Any]]:
                 candidates.append({"url":str(endpoint.url),"parameter":str(parameter.name),
                     "value":_query_parameter(str(endpoint.url),str(parameter.name)),
                     "evidence_ids":list(getattr(endpoint,"evidence_ids",[]) or [])})
-                if len(candidates)>=MAX_SQLI_SURFACES: return candidates
-    return candidates
+    candidates.sort(key=lambda c: 0 if c["parameter"].lower() in SQL_PRIORITY_PARAMETERS else 1)
+    return candidates[:MAX_SQLI_SURFACES]
 
 
 async def execute_sql_injection_tests(ctx) -> None:
