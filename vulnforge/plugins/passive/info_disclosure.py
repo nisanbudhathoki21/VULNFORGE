@@ -88,7 +88,7 @@ class InfoDisclosurePlugin(DetectorPlugin):
                         request_summary=f"GET {ex.url}",
                         response_summary=f"HTTP {ex.status}, {ex.body_length} bytes, masked snippet shown above")],
                     remediation=self.remediation, cwe=self.cwe, owasp=self.owasp,
-                    references=self.references, source_plugin=self.id,
+                    references=list(self.references), source_plugin=self.id,
                     impact=impact,
                     simple_summary=f"The page at {ex.url} shows internal technical error details.",
                     why_it_matters=impact,

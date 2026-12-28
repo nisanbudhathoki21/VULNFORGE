@@ -48,6 +48,15 @@ def normalize_target(raw: str):
 def build_parser():
     p=argparse.ArgumentParser(prog="vulnforge", description="Evidence-led web security assessment engine", epilog="Stored scans: vulnforge <SCAN-ID> --dashboard | --database | --report [--format html|pdf|json|md]")
     sub=p.add_subparsers(dest="command")
+    kp=sub.add_parser("keyring", help="Evidence keyring: create, inspect, rotate, and verify sealed scan records")
+    kfile=argparse.ArgumentParser(add_help=False)
+    kfile.add_argument("--keyring", dest="keyring_file", default=None, help="Keyring file (default: VULNFORGE_KEYRING or the per-user config location)")
+    ksub=kp.add_subparsers(dest="keyring_action",required=True)
+    ksub.add_parser("init",parents=[kfile],help="Create the first key. Refuses to overwrite an existing keyring.")
+    ksub.add_parser("status",parents=[kfile],help="Show key ids and dates (never key material)")
+    ksub.add_parser("rotate",parents=[kfile],help="Add a new active key; previous keys are kept so old records still verify")
+    kv=ksub.add_parser("verify",parents=[kfile],help="Verify sealed test records in a scan database (read-only)")
+    kv.add_argument("--db",default=DEFAULT_DB); kv.add_argument("--scan-id",default=None)
     s=sub.add_parser("scan", help="Run a scoped assessment; Full implemented portfolio is the default after authorization confirmation")
     s.add_argument("target", nargs="?", help="Target hostname or HTTP(S) URL; use `url <target>` as a compatibility form")
     s.add_argument("target_extra", nargs="?", help=argparse.SUPPRESS)
@@ -58,6 +67,8 @@ def build_parser():
     s.add_argument("--timeout", type=float, default=10.0)
     s.add_argument("--scope", nargs="*", default=[], help="Host rules or one scope file: JSON/YAML policy, or .txt/.ips IP/CIDR allowlist (never a batch scan list)")
     s.add_argument("--auth", help="Optional JSON/YAML auth headers and explicit identity-test configuration")
+    s.add_argument("--keyring", dest="keyring_file", default=None, help="Evidence keyring file used to seal stored test records (default: VULNFORGE_KEYRING or per-user config)")
+    s.add_argument("--unsealed", action="store_true", help="Store test records without an integrity seal. They are reported as UNSEALED_LEGACY, never VERIFIED.")
     s.add_argument("--login", help="Optional JSON/YAML login-flow config: POST credentials once before scanning, reuse the resulting session for every request")
     from .engine.vulnerability_registry import PROFILE_NAMES as VULN_PROFILE_NAMES
     s.add_argument("--profile", default="standard", choices=sorted(set(PROFILES)|set(VULN_PROFILE_NAMES)),
@@ -226,7 +237,7 @@ def _run_login_flow(path, allowed_hosts, insecure, timeout):
     """Run the one-shot login flow synchronously and return session headers.
 
     `login_url` must resolve to a host already present in the scan's own
-    scope policy — a login config can never be used to make the scanner
+    scope policy Ã¢â‚¬â€ a login config can never be used to make the scanner
     talk to a host the person running it didn't already authorize.
     """
     import asyncio
@@ -345,11 +356,11 @@ def _summary(result, files, report_path=None, *, detailed=False, quiet=False):
     candidates=[f for f in c.findings if f.status!="VERIFIED"]
     if quiet:
         state="STOPPED" if result.aborted else ("LIMITED" if c.stop_reason else "COMPLETE")
-        print(f"VULNFORGE · SCAN {state}")
+        print(f"VULNFORGE Ã‚Â· SCAN {state}")
         print(f"Target: {target_display}")
         print(f"Confirmed findings: {len(verified)}")
         for finding in verified[:10]:
-            print(f"  {finding.severity.upper()} · {safe_text(finding.title)}")
+            print(f"  {finding.severity.upper()} Ã‚Â· {safe_text(finding.title)}")
         report_dir=str(Path(next(iter(files.values()))).parent) if files else "Not generated"
         print(f"Reports: {report_dir}")
         print(f"Scan ID: {c.scan_id}")
@@ -368,16 +379,16 @@ def _summary(result, files, report_path=None, *, detailed=False, quiet=False):
         unsupported=sum(1 for row in selected if not row.get("supported"))
         request_budget=getattr(getattr(c.requester,"budget",None),"max_requests",None)
         state="STOPPED" if result.aborted else ("LIMITED" if c.stop_reason else "COMPLETE")
-        print(f"\nVULNFORGE · SCAN {state}")
+        print(f"\nVULNFORGE Ã‚Â· SCAN {state}")
         print(f"Target: {target_display}")
         print(f"HTTP requests: {c.stats.requests_sent}" + (f"/{request_budget}" if request_budget else "") +
-              f" · endpoints: {len(c.endpoints)} · parameters: {len(c.parameters)}")
+              f" Ã‚Â· endpoints: {len(c.endpoints)} Ã‚Â· parameters: {len(c.parameters)}")
         frontend=[n for k in ("frontend","js-framework","build-tool") for n in categories.get(k,[])]
         backend=[n for k in ("framework","language","runtime") for n in categories.get(k,[])]
         edge=[n for k in ("cdn","waf") for n in categories.get(k,[])]
         server_names=categories.get("server",[])
         print("FINGERPRINTS (observed)")
-        print(f"  Host / IPs : {target.get('hostname','Unknown')} · {', '.join(dns.get('observed_addresses',[])) or 'IP not resolved/observed'}")
+        print(f"  Host / IPs : {target.get('hostname','Unknown')} Ã‚Â· {', '.join(dns.get('observed_addresses',[])) or 'IP not resolved/observed'}")
         print(f"  Edge / WAF : {', '.join(edge) if edge else 'No matching passive signature observed'}")
         print(f"  Frontend   : {', '.join(frontend) if frontend else 'Not identified from observed pages/assets'}")
         print(f"  Backend    : {', '.join(backend) if backend else 'Not identified from observed responses'}")
@@ -388,12 +399,12 @@ def _summary(result, files, report_path=None, *, detailed=False, quiet=False):
         throttled=sum(1 for exchange in observed_exchanges if getattr(exchange,"status",0)==429)
         retry_after=sum(1 for exchange in observed_exchanges if any(str(k).lower()=="retry-after" for k in getattr(exchange,"response_headers",{})))
         rate_text=f"{configured_rate:g} req/s max" if isinstance(configured_rate,(int,float)) else "profile default"
-        print(f"  Scan pace  : {rate_text} · budget {configured_budget or 'profile default'} · target 429s {throttled}, Retry-After on {retry_after} response(s)")
-        print(f"Testing: {len(c.tests)} executed · {len(c.hypotheses)} hypotheses · {supported} supported class(es) selected · {unsupported} unsupported")
-        print("Results: " + " · ".join(f"{name} {combined_states.get(name,0)}" for name in
+        print(f"  Scan pace  : {rate_text} Ã‚Â· budget {configured_budget or 'profile default'} Ã‚Â· target 429s {throttled}, Retry-After on {retry_after} response(s)")
+        print(f"Testing: {len(c.tests)} executed Ã‚Â· {len(c.hypotheses)} hypotheses Ã‚Â· {supported} supported class(es) selected Ã‚Â· {unsupported} unsupported")
+        print("Results: " + " Ã‚Â· ".join(f"{name} {combined_states.get(name,0)}" for name in
               ("CONFIRMED","UNCONFIRMED","KILLED","UNTESTABLE","SKIPPED","UNSUPPORTED","INFORMATIONAL")))
         for finding in verified[:10]:
-            print(f"  CONFIRMED · {finding.severity.upper()} · {safe_text(finding.title)}")
+            print(f"  CONFIRMED Ã‚Â· {finding.severity.upper()} Ã‚Â· {safe_text(finding.title)}")
         if not quiet:
             ordered_tests=sorted(
                 [t for t in c.tests if str(t.get("status","")).upper()!="VERIFIED"],
@@ -401,7 +412,7 @@ def _summary(result, files, report_path=None, *, detailed=False, quiet=False):
             )
             for item in ordered_tests[:8]:
                 t_state=test_result_status(item)
-                repro="REPRODUCED · " if item.get("reproduction_status")=="REPRODUCED" else ""
+                repro="REPRODUCED Ã‚Â· " if item.get("reproduction_status")=="REPRODUCED" else ""
                 t_name=str(item.get("type","test")).replace("-"," ").title()
                 ep=str(item.get("endpoint",""))
                 if ep:
@@ -409,26 +420,26 @@ def _summary(result, files, report_path=None, *, detailed=False, quiet=False):
                     parts=urlsplit(safe_ep)
                     ep=(parts.hostname or "")+(parts.path or "/")
                     if parts.query: ep+="?"+parts.query
-                ep_text=f" · {ep[:80]}" if ep else ""
-                print(f"  {t_state} · {repro}{t_name}{ep_text}")
+                ep_text=f" Ã‚Â· {ep[:80]}" if ep else ""
+                print(f"  {t_state} Ã‚Â· {repro}{t_name}{ep_text}")
             ordered_candidates=sorted(
                 candidates,
                 key=lambda f:(1 if finding_result_status(f.to_dict())=="INFORMATIONAL" else 0, f.title)
             )
             for finding in ordered_candidates[:8]:
-                print(f"  {finding_result_status(finding.to_dict())} · {safe_text(finding.title)}")
+                print(f"  {finding_result_status(finding.to_dict())} Ã‚Â· {safe_text(finding.title)}")
             print("Reports: " + ", ".join(files.values()))
         else:
             print("Reports: " + files.get("json", "reports not generated"))
         print(f"Scan ID: {c.scan_id}")
         return
-    print("\n"+"═"*66)
-    print("SCAN STOPPED" if result.aborted else ("SCAN COMPLETE · LIMITED" if c.stop_reason else "SCAN COMPLETE"))
+    print("\n"+"Ã¢â€¢Â"*66)
+    print("SCAN STOPPED" if result.aborted else ("SCAN COMPLETE Ã‚Â· LIMITED" if c.stop_reason else "SCAN COMPLETE"))
     print("TARGET")
     print(f"  {target_display}")
-    print(f"  Host {target.get('hostname','Not identified')} · {target.get('scheme','Not determined').upper()} · port {target.get('port','Not determined')}")
+    print(f"  Host {target.get('hostname','Not identified')} Ã‚Â· {target.get('scheme','Not determined').upper()} Ã‚Â· port {target.get('port','Not determined')}")
     service_statuses=sorted({str(s.get('status')) for s in intel.get('services',[]) if s.get('status') is not None})
-    print(f"  IPs: {', '.join(dns.get('observed_addresses',[])) or 'Not identified'} · redirects: {len(intel.get('redirects',[]))} observed · HTTP status: {', '.join(service_statuses) or 'No response observed'}")
+    print(f"  IPs: {', '.join(dns.get('observed_addresses',[])) or 'Not identified'} Ã‚Â· redirects: {len(intel.get('redirects',[]))} observed Ã‚Â· HTTP status: {', '.join(service_statuses) or 'No response observed'}")
     print("NETWORK & INFRASTRUCTURE")
     print(f"  CDN/WAF : {', '.join(categories.get('cdn',[])+categories.get('waf',[])) or 'Not identified'}")
     print(f"  Server  : {', '.join(categories.get('server',[])) or 'Not identified'}")
@@ -439,7 +450,7 @@ def _summary(result, files, report_path=None, *, detailed=False, quiet=False):
         print(f"  {label:10}: {', '.join(vals) if vals else 'Not identified'}")
     print("  Database  : Not determined")
     print("SECURITY")
-    print(f"  Authentication : {intel.get('authentication',{}).get('status','NOT DETERMINED')} · MFA {intel.get('mfa',{}).get('status','NOT DETERMINED')}")
+    print(f"  Authentication : {intel.get('authentication',{}).get('status','NOT DETERMINED')} Ã‚Â· MFA {intel.get('mfa',{}).get('status','NOT DETERMINED')}")
     print(f"  Cookies        : {len(intel.get('cookies',[]))} names observed")
     headers=intel.get('security_headers',{})
     print(f"  Header controls: {sum(1 for x in headers.values() if x['observed'] and not x['missing'])}/{len(headers)} fully present across observed responses")
@@ -455,9 +466,9 @@ def _summary(result, files, report_path=None, *, detailed=False, quiet=False):
             state="not run (passive mode)" if not c.config.active_requested else "no eligible observed surface"
             print(f"  {label:14}: {state}")
     print("APPLICATION")
-    print(f"  Endpoints {len(c.endpoints)} · Parameters {len(c.parameters)} · APIs {sum(intel.get('api',{}).get('inventory_counts',{}).values())} · Forms {sum(1 for e in c.endpoints.values() if e.source=='form')} · JS {intel.get('coverage',{}).get('javascript_discovered',0)} discovered/{c.js_analyzed} analyzed")
+    print(f"  Endpoints {len(c.endpoints)} Ã‚Â· Parameters {len(c.parameters)} Ã‚Â· APIs {sum(intel.get('api',{}).get('inventory_counts',{}).values())} Ã‚Â· Forms {sum(1 for e in c.endpoints.values() if e.source=='form')} Ã‚Â· JS {intel.get('coverage',{}).get('javascript_discovered',0)} discovered/{c.js_analyzed} analyzed")
     print("HYPOTHESES & VERIFICATION")
-    print(f"  Hypotheses {len(c.hypotheses)} · Tests {len(c.tests)} · Candidates {len(candidates)} · Confirmed {len(verified)}")
+    print(f"  Hypotheses {len(c.hypotheses)} Ã‚Â· Tests {len(c.tests)} Ã‚Â· Candidates {len(candidates)} Ã‚Â· Confirmed {len(verified)}")
     if c.tests:
         from .core.redaction import redact_url_query_values
         print("TEST RESULTS")
@@ -469,34 +480,66 @@ def _summary(result, files, report_path=None, *, detailed=False, quiet=False):
                 parts=urlsplit(safe_url)
                 endpoint=(parts.hostname or "")+(parts.path or "/")
                 if parts.query: endpoint+="?"+parts.query
-            detail=(" · "+endpoint[:96]) if endpoint else ""
-            if item.get("parameter"): detail+=f" · parameter {item['parameter']}"
+            detail=(" Ã‚Â· "+endpoint[:96]) if endpoint else ""
+            if item.get("parameter"): detail+=f" Ã‚Â· parameter {item['parameter']}"
             from .core.outcomes import test_result_status
             print(f"  {test_result_status(item):12} {test_type}{detail}")
     for f in verified:
-        print(f"  [CONFIRMED] {f.title} · {f.severity.upper()} · evidence {len(f.evidence)} item(s)")
+        print(f"  [CONFIRMED] {f.title} Ã‚Â· {f.severity.upper()} Ã‚Â· evidence {len(f.evidence)} item(s)")
     for f in candidates[:20]:
         from .core.outcomes import finding_result_status
         result_state=finding_result_status(f.to_dict())
-        print(f"  [{result_state}] {f.title} · {f.severity.upper()}")
+        print(f"  [{result_state}] {f.title} Ã‚Â· {f.severity.upper()}")
     print("REQUEST CONTROL")
     lim=getattr(c.requester,"limiter",None); budget=getattr(c.requester,"budget",None)
-    print(f"  Used {c.stats.requests_sent}/{budget.max_requests if budget else '?'} · rate cap {c.config.request_rate if c.config.request_rate is not None else 'profile default'}/s")
+    print(f"  Used {c.stats.requests_sent}/{budget.max_requests if budget else '?'} Ã‚Â· rate cap {c.config.request_rate if c.config.request_rate is not None else 'profile default'}/s")
     if c.stop_reason:
-        print(f"  Network stop: {c.stop_reason} · offline analysis continued where possible")
+        print(f"  Network stop: {c.stop_reason} Ã‚Â· offline analysis continued where possible")
     if c.stats.crawl_cancelled or c.stats.crawl_errors:
-        print(f"  Crawler: {c.stats.crawl_errors} errors · {c.stats.crawl_cancelled} cancelled · {c.stats.crawl_timeouts} timeouts")
+        print(f"  Crawler: {c.stats.crawl_errors} errors Ã‚Â· {c.stats.crawl_cancelled} cancelled Ã‚Â· {c.stats.crawl_timeouts} timeouts")
     print("PHASE COVERAGE")
     for phase in getattr(c,"phases",[]):
         print(f"  {phase.phase_id} {phase.status:10} {phase.name}")
     from .core.coverage import build_coverage
     cov=build_coverage(c)
     counts={s:sum(1 for x in cov if x['status']==s) for s in ("TESTED","PARTIAL","NOT_TESTED","UNSUPPORTED","BLOCKED")}
-    print("  " + " · ".join(f"{k}: {v}" for k,v in counts.items() if v))
+    print("  " + " Ã‚Â· ".join(f"{k}: {v}" for k,v in counts.items() if v))
     print("REPORTS")
     for kind,path in files.items(): print(f"  {kind.upper():5} {path}")
     print(f"  Scan ID: {c.scan_id}")
-    print("═"*66)
+    print("Ã¢â€¢Â"*66)
+
+def cmd_keyring(args):
+    """Explicit keyring operations. Exit codes: 0 ok, 2 usage, 3 integrity failure, 4 keyring unavailable."""
+    from .research import keyring as K
+    from .research import evidence_policy as P
+    action=args.keyring_action
+    try:
+        if action=="init":
+            doc=K.init(args.keyring_file)
+            print(f"Created evidence keyring at {K.keyring_path(args.keyring_file)} (active key {doc['active']}). Back this file up; it is needed to verify old records.")
+            return P.EXIT_OK
+        if action=="status":
+            st=K.status(args.keyring_file)
+            print(json.dumps(st,indent=2))
+            return P.EXIT_OK
+        if action=="rotate":
+            kid=K.rotate(args.keyring_file)
+            print(f"Rotated. New active key {kid}. Earlier keys are retained for verification.")
+            return P.EXIT_OK
+        if action=="verify":
+            doc=K.load(args.keyring_file)
+            report=P.verify_database(args.db,doc,args.scan_id)
+            for row in report["results"]:
+                print(f"{row['status']:<14} {row['test_id']}  key={row.get('kid') or '-'}  {row['note']}")
+            counts=", ".join(f"{k}={v}" for k,v in sorted(report["counts"].items())) or "no records"
+            print(f"Checked {report['records']} record(s) against keyring key {report['active_key']}: {counts}")
+            return report["exit_code"]
+    except K.ConfigError as exc:
+        print(f"Keyring unavailable: {exc}",file=sys.stderr)
+        return P.EXIT_KEYRING_UNAVAILABLE
+    raise ValueError(f"unknown keyring action {action}")
+
 
 def cmd_scan(args):
     # Fall back to env vars for local credential/scope file paths so a real
@@ -521,6 +564,18 @@ def cmd_scan(args):
         raw=args.target or args.url
     if not raw: raise ValueError("Provide a target: vulnforge scan <target>")
     original,target=normalize_target(raw)
+    # Evidence keyring: checked BEFORE any request. A missing, corrupt or inaccessible keyring stops the scan here,
+    # unless --unsealed is given explicitly. Nothing is generated silently.
+    from .research import evidence_policy as _EP
+    from .research import differential as _DIFF
+    evidence_doc=None
+    if not args.unsealed:
+        try:
+            evidence_doc=_EP.open_for_scan(args.keyring_file)
+        except Exception as exc:
+            print(f"Scan not started: {exc}",file=sys.stderr)
+            return _EP.EXIT_KEYRING_UNAVAILABLE
+        _DIFF.use_keyring(evidence_doc)
     p=urlsplit(target); host=p.hostname
     loopback=False
     try: loopback=ipaddress.ip_address(host).is_loopback
@@ -546,7 +601,7 @@ def cmd_scan(args):
         not_before=scope_policy["not_before"], expires_at=scope_policy["expires_at"],
         profile_name=profile_name, allow_private=(args.allow_private or local), confirmed=False)
     if not _authorized(auth,args.yes,host,local,quiet=args.quiet,json_output=args.json_output):
-        if not args.json_output: print("Aborted — no requests sent.")
+        if not args.json_output: print("Aborted Ã¢â‚¬â€ no requests sent.")
         return 2
     headers,auth_data=_auth_from_file(args.auth)
     if getattr(args,"login",None):
@@ -592,7 +647,7 @@ def cmd_scan(args):
             if live_ui.tty:
                 live_ui.draw()
             else:
-                print("VULNFORGE · authorized assessment · concise summary will follow")
+                print("VULNFORGE Ã‚Â· authorized assessment Ã‚Â· concise summary will follow")
     def stop(_sig,_frm):
         auth.stop("emergency stop / SIGINT")
         print("\nStopping VULNFORGE; collected state will be persisted.",file=sys.stderr if args.json_output else sys.stdout)
@@ -619,7 +674,7 @@ def cmd_scan(args):
                 "status":exchange.get("status"),"module":exchange.get("module"),
                 "duration_ms":exchange.get("duration_ms"),
                 "response_chars":len(exchange.get("response_body","") or "")})
-            safe_message=f"{exchange.get('method','HTTP')} exchange · {exchange.get('status') or 'no response'}"
+            safe_message=f"{exchange.get('method','HTTP')} exchange Ã‚Â· {exchange.get('status') or 'no response'}"
         event={"kind":kind,"message":safe_message,"data":payload,"timestamp":time.time()}
         try: store.record_event(cfg.scan_id,event)
         except Exception as exc:
@@ -638,14 +693,15 @@ def cmd_scan(args):
         raise
     finally: signal.signal(signal.SIGINT,old)
     ctx=result.context
+    sealer=_EP.make_sealer(evidence_doc) if evidence_doc is not None else None
     if live_ui: live_ui.finish(ctx)
     # Persist an interruption-safe checkpoint before report rendering.
     if not args.quiet and not args.json_output and args.verbose:
         print("\nPERSISTENCE & REPORTING")
     _set_phase(ctx,"phase-15","RUNNING","Persisting redacted scan state and rendering structured reports.")
-    store.save_scan(result)
+    store.save_scan(result,sealer=sealer)
     if not args.quiet and not args.json_output and args.verbose:
-        print("[✓] Redacted scan state and evidence references checkpointed to SQLite")
+        print("[Ã¢Å“â€œ] Redacted scan state and evidence references checkpointed to SQLite")
     outdir=Path(args.out or f"reports/{ctx.scan_id}"); outdir.mkdir(parents=True,exist_ok=True)
     paths={"html":str(outdir/"report.html"),"pdf":str(outdir/"report.pdf"),
            "json":str(outdir/"report.json"),"md":str(outdir/"report.md")}
@@ -654,13 +710,13 @@ def cmd_scan(args):
     write_html_report(result,paths["html"]); write_pdf_report(result,paths["pdf"])
     write_json_report(result,paths["json"]); write_markdown_report(result,paths["md"])
     if not args.quiet and not args.json_output and args.verbose:
-        print("[✓] HTML, PDF, JSON, and Markdown generated from structured scan data")
+        print("[Ã¢Å“â€œ] HTML, PDF, JSON, and Markdown generated from structured scan data")
     _set_phase(ctx,"phase-15","COMPLETE","Redacted evidence persisted; HTML, PDF, JSON, and Markdown generated.")
     # Regenerate so every artifact includes the final phase state, then persist it.
     files={"html":write_html_report(result,paths["html"]),"pdf":write_pdf_report(result,paths["pdf"]),
            "json":write_json_report(result,paths["json"]),"md":write_markdown_report(result,paths["md"])}
-    store.save_scan(result)
-    final_status=("stopped" if result.aborted else ("partial" if ctx.stop_reason else "completed"))
+    store.save_scan(result,sealer=sealer)
+    final_status=("aborted" if result.aborted else ("partial" if ctx.stop_reason else "completed"))   # same vocabulary as the stored scan row
     store.record_event(ctx.scan_id,{"kind":"report-generated","message":"Structured reports generated from the stored scan result.",
         "timestamp":time.time(),"data":{"formats":["html","pdf","json","md"]}})
     store.record_event(ctx.scan_id,{"kind":"scan-complete","message":f"Scan {final_status}.",
@@ -708,7 +764,7 @@ def cmd_status(store):
     for row in scans[:50]:
         stamp=time.strftime('%b %d %H:%M',time.localtime(row.get('started_at') or 0))
         target=redact_url_query_values(str(row.get('target') or ''))
-        if len(target)>34: target=target[:31]+'…'
+        if len(target)>34: target=target[:31]+'Ã¢â‚¬Â¦'
         count=int(row.get('verified_count',0))
         candidates=int(row.get('candidates_count',0))
         findings=f"{count}"+(f" +{candidates} cand." if candidates else "")
@@ -858,14 +914,14 @@ def cmd_diff(exchange_a,exchange_b,store,output="text"):
         "interpretation":"Observed response difference only; this output is not a vulnerability determination."}
     if output=="json":
         print(json.dumps(report,indent=2,ensure_ascii=False)); return 0
-    print(f"Stored response comparison: {exchange_a} ↔ {exchange_b}")
-    print(f"Status: {report['status']['a']} → {report['status']['b']} ({'DIFFERENT' if report['status']['different'] else 'SAME'})")
+    print(f"Stored response comparison: {exchange_a} Ã¢â€ â€ {exchange_b}")
+    print(f"Status: {report['status']['a']} Ã¢â€ â€™ {report['status']['b']} ({'DIFFERENT' if report['status']['different'] else 'SAME'})")
     print(f"Headers: {'DIFFERENT' if report['headers']['different'] else 'SAME'}")
-    print(f"Body: {'DIFFERENT' if body['different'] else 'SAME'} · {body['bytes_a']} / {body['bytes_b']} bytes ({body['format']})")
+    print(f"Body: {'DIFFERENT' if body['different'] else 'SAME'} Ã‚Â· {body['bytes_a']} / {body['bytes_b']} bytes ({body['format']})")
     if body["format"]=="json":
         for change in body["changes"]:
-            print(f"{change['kind']:7} {change['path']}: {change.get('before','<missing>')} → {change.get('after','<missing>')}")
-        if body["truncated"]: print("… structured diff truncated at the configured change limit")
+            print(f"{change['kind']:7} {change['path']}: {change.get('before','<missing>')} Ã¢â€ â€™ {change.get('after','<missing>')}")
+        if body["truncated"]: print("Ã¢â‚¬Â¦ structured diff truncated at the configured change limit")
     else:
         for line in body.get("unified_diff",[]): print(line)
     print(report["interpretation"])
@@ -883,7 +939,7 @@ def cmd_evidence(identifier,store):
     print("Finding ID not found. Finding IDs and scan IDs are distinct."); return 2
 
 
-_BUILTIN_COMMANDS={"scan","tools","status","lab","dashboard","scans","results","report","capture","evidence","resume","findings","history","request","response","diff","plugins"}
+_BUILTIN_COMMANDS={"scan","tools","status","lab","dashboard","scans","results","report","capture","evidence","resume","findings","history","request","response","diff","plugins","keyring"}
 
 
 def _scan_id_shortcut_parser():
@@ -965,19 +1021,19 @@ def cmd_scan_database(scan_id,store,*,verbose=False):
         print(json.dumps(safe_bundle,indent=2,ensure_ascii=False,default=str))
         return 0
     scan=bundle["scan"]
-    print(f"SCAN DATABASE · {scan_id}")
-    print(f"Status: {scan.get('status','unknown')} · Target: {_redact_display_urls(scan.get('target',''), 'target')}")
-    print(f"Profile: {scan.get('profile','unknown')} · Started: {time.strftime('%Y-%m-%d %H:%M:%S',time.localtime(scan.get('started_at') or 0))}")
+    print(f"SCAN DATABASE Ã‚Â· {scan_id}")
+    print(f"Status: {scan.get('status','unknown')} Ã‚Â· Target: {_redact_display_urls(scan.get('target',''), 'target')}")
+    print(f"Profile: {scan.get('profile','unknown')} Ã‚Â· Started: {time.strftime('%Y-%m-%d %H:%M:%S',time.localtime(scan.get('started_at') or 0))}")
     print("Stored sections (full exchange bodies are available in --dashboard; use --verbose for complete JSON):")
     for title,records in _scan_data_sections(safe_bundle).items():
-        print(f"\n{title} · {len(records)} record(s)")
+        print(f"\n{title} Ã‚Â· {len(records)} record(s)")
         for record in records[:20]:
             if isinstance(record,dict):
                 compact={k:v for k,v in record.items() if k not in {"request_body","response_body"}}
                 text=json.dumps(compact,ensure_ascii=False,default=str)
             else: text=str(record)
             print("  "+text[:220])
-        if len(records)>20: print(f"  … {len(records)-20} more; use --verbose for all records")
+        if len(records)>20: print(f"  Ã¢â‚¬Â¦ {len(records)-20} more; use --verbose for all records")
     return 0
 
 
@@ -1010,6 +1066,7 @@ def main(argv=None):
             shortcut=_scan_id_shortcut_parser().parse_args(raw_argv)
             return cmd_scan_id(shortcut,Store(shortcut.db))
         args=build_parser().parse_args(raw_argv)
+        if args.command=="keyring": return cmd_keyring(args)
         if args.command=="scan": return cmd_scan(args)
         if args.command=="tools": return cmd_tools()
         if args.command=="lab": return cmd_lab(args)
@@ -1030,11 +1087,33 @@ def main(argv=None):
             if args.format=="json": print(json.dumps(rows,indent=2))
             else:
                 for f in rows: print(f"[{f['status'].upper():10}] {f['severity'].upper():8} {f['title']} {f.get('endpoint','')}")
-                print(f"{sum(1 for x in rows if x.get('status')=='VERIFIED')} verified · {sum(1 for x in rows if x.get('status')!='VERIFIED')} candidate/observation record(s)")
+                print(f"{sum(1 for x in rows if x.get('status')=='VERIFIED')} verified Ã‚Â· {sum(1 for x in rows if x.get('status')!='VERIFIED')} candidate/observation record(s)")
             return 0
-        if args.command=="plugins":
-            from .plugins.base import load_builtin_plugins
+        if args.command == "plugins":
+            from .plugins.base import load_builtin_plugins, last_load_report
+
+            for p in load_builtin_plugins():
+                print(
+                    f"{p.id:34} "
+                    f"{'PASSIVE' if p.passive else 'ACTIVE'}  "
+                    f"{p.name}"
+                )
+
+            report = last_load_report()
+            for issue in (report.issues if report else ()):
+                print(
+                    f"WARNING: plugin load issue "
+                    f"[{issue.kind}] {issue.module}: {issue.message}",
+                    file=sys.stderr,
+                )
+
+            return 0
+
+            from .plugins.base import load_builtin_plugins, last_load_report
             for p in load_builtin_plugins(): print(f"{p.id:34} {'PASSIVE' if p.passive else 'ACTIVE'}  {p.name}")
+            report = last_load_report()
+            for issue in (report.issues if report else ()):
+                print(f"LOAD ISSUE [{issue.kind}] {issue.module}: {issue.message}")
             return 0
         if args.command=="resume":
             store=Store(args.db); row=store.get_scan(args.scan_id) if args.scan_id else (store.list_scans()[0] if store.list_scans() else None)

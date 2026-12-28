@@ -63,6 +63,8 @@ class ScanConfig:
     verbose: bool = False
     scan_id: str = ""
     store_sensitive_http: bool = False
+    # Batch 8: optional narrowing of the active portfolio (agent rounds). None means no narrowing.
+    check_classes: Optional[List[str]] = None
 
 
 @dataclass
@@ -886,10 +888,11 @@ class TestPlanningStage(Stage):
         sql_hypotheses=[h for h in ctx.hypotheses if h.category=="sql-injection-review"]
         profile=get_profile(ctx.config.profile_name)
         test_profile=getattr(ctx.config,"test_profile","full")
-        bola_selected=(test_profile=="full" or test_profile in VULNERABILITY_CLASSES["bola"]["profiles"])
-        cors_selected=(test_profile=="full" or test_profile in VULNERABILITY_CLASSES["cors"]["profiles"])
-        redirect_selected=(test_profile=="full" or test_profile in VULNERABILITY_CLASSES["open_redirect"]["profiles"])
-        sqli_selected=(test_profile=="full" or test_profile in VULNERABILITY_CLASSES["sqli"]["profiles"])
+        from .vulnerability_registry import class_in_portfolio
+        bola_selected=class_in_portfolio(ctx.config,"bola")
+        cors_selected=class_in_portfolio(ctx.config,"cors")
+        redirect_selected=class_in_portfolio(ctx.config,"open_redirect")
+        sqli_selected=class_in_portfolio(ctx.config,"sqli")
         ctx._authorization_test_specs=[]
         ctx._cors_test_specs=[]
         ctx._open_redirect_test_specs=[]
@@ -1048,10 +1051,19 @@ class ControlledTestingStage(Stage):
             from .cors_verification import execute_cors_tests
             from .open_redirect_verification import execute_open_redirect_tests
             from .sql_injection_verification import execute_sql_injection_tests
+            from .reflection_verification import execute_reflection_tests
+            from .json_type_confusion import execute_json_type_confusion_tests
+            from .active_file_checks import execute_traversal_tests, execute_exposure_probes
+            from .auth_session_checks import execute_identity_probes
             await execute_authorization_tests(ctx)
             await execute_cors_tests(ctx)
             await execute_open_redirect_tests(ctx)
             await execute_sql_injection_tests(ctx)
+            await execute_reflection_tests(ctx)
+            await execute_json_type_confusion_tests(ctx)
+            await execute_traversal_tests(ctx)
+            await execute_exposure_probes(ctx)
+            await execute_identity_probes(ctx)
             from .workflow_execution import execute_read_only_workflows
             from .browser_workflow import execute_browser_workflows
             await execute_read_only_workflows(ctx)
@@ -1067,10 +1079,18 @@ class VerificationStage(Stage):
         from .cors_verification import verify_cors_tests
         from .open_redirect_verification import verify_open_redirect_tests
         from .sql_injection_verification import verify_sql_injection_tests
+        from .reflection_verification import verify_reflection_tests
+        from .json_type_confusion import verify_json_type_confusion_tests
+        from .active_file_checks import verify_file_checks
+        from .auth_session_checks import verify_identity_checks
         verify_authorization_tests(ctx)
         verify_cors_tests(ctx)
         verify_open_redirect_tests(ctx)
         verify_sql_injection_tests(ctx)
+        verify_reflection_tests(ctx)
+        verify_json_type_confusion_tests(ctx)
+        verify_file_checks(ctx)
+        verify_identity_checks(ctx)
         from .vulnerability_registry import build_vulnerability_matrix
         ctx.vulnerability_matrix=build_vulnerability_matrix(ctx,getattr(ctx.config,"test_profile","full"))
         ctx.emit("stage",f"Verification: {sum(1 for f in ctx.findings if f.status=='VERIFIED')} proof-backed verified finding(s)")
@@ -1187,17 +1207,24 @@ class ReportPreparationStage(Stage):
 class PassiveChecksStage(Stage):
     name, title = "passive-checks", "Passive security checks"
     async def run(self, ctx):
-        from ..plugins.base import load_builtin_plugins
-        new_findings=0
-        for plugin in load_builtin_plugins():
-            if not plugin.passive or ctx.stopped: continue
-            try: findings=plugin.run(ctx)
-            except Exception as exc:
-                ctx.emit("error",f"plugin {plugin.id} failed: {exc}")
-                continue
-            for finding in findings: finding.source_plugin=finding.source_plugin or plugin.id
-            ctx.findings.extend(findings); new_findings+=len(findings)
-        ctx.emit("stage",f"Passive checks: {new_findings} observation(s); no weak signal is auto-confirmed")
+        from ..plugins.base import load_builtin_plugins, last_load_report
+        from ..plugins.runner import run_plugins, STATUS_COMPLETED
+        from ..core.identity import finding_fingerprint
+        plugins = load_builtin_plugins()
+        report = last_load_report()
+        ctx.plugin_load_issues = [issue.to_dict() for issue in (report.issues if report else ())]
+        for issue in ctx.plugin_load_issues:
+            ctx.emit("error", "plugin load issue [{}] {}: {}".format(issue["kind"], issue["module"], issue["message"]))
+        known = [f.fingerprint or finding_fingerprint(f) for f in ctx.findings]
+        findings, executions = run_plugins(ctx, plugins, passive_only=True, known_fingerprints=known)
+        ctx.plugin_executions = [record.to_dict() for record in executions]
+        for record in executions:
+            if record.status not in (STATUS_COMPLETED,) and record.status != "SKIPPED_GATED":
+                ctx.emit("error", f"plugin {record.plugin_id} {record.status.lower()}: {record.error_message or record.error_type}")
+        ctx.findings.extend(findings)
+        suppressed = sum(record.duplicates_suppressed for record in executions)
+        ctx.emit("stage", f"Passive checks: {len(findings)} observation(s), {suppressed} duplicate(s) suppressed; "
+                 f"{len(executions)} plugin(s) executed; no weak signal is auto-confirmed")
         return ctx
 
 

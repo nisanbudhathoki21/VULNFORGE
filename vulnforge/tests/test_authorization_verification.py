@@ -35,7 +35,9 @@ def test_explicit_cross_account_test_verifies_and_redacts(mock_server,tmp_path):
     bola=next(row for row in doc["vulnerability_matrix"] if row["class_id"]=="bola")
     ssrf_row=next(row for row in doc["vulnerability_matrix"] if row["class_id"]=="ssrf")
     assert bola["selected"] and bola["status"]=="CONFIRMED" and bola["executed"]==1
-    assert ssrf_row["selected"] and ssrf_row["supported"] is True and ssrf_row["status"] in {"TESTED_CLEAN","OBSERVATION_ONLY","NO_TEST_SURFACE"}
+    # Batch 2: SSRF is a parameter-name heuristic only; it is no longer advertised as supported.
+    assert ssrf_row["selected"] and ssrf_row["supported"] is False
+    assert ssrf_row["implementation_status"] == "MANUAL_VERIFICATION_REQUIRED"
     assert doc["security_properties"] and doc["actors"] and doc["resources"]
     assert doc["application_model"] and doc["risk_summary"]["verified_total"]==1
     assert len(doc["findings"])==1 and doc["findings"][0]["status"]=="VERIFIED"

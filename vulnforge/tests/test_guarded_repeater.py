@@ -165,8 +165,10 @@ def test_dashboard_json_report_export_uses_versioned_structured_renderer(tmp_pat
     assert exported["findings"]==[] and exported["candidates"]==[]
 
 
-def test_web_dashboard_shell_exposes_database_backed_event_explorer():
+def test_web_dashboard_shell_exposes_database_backed_event_explorer(monkeypatch):
     import httpx
+    # The ASGI test client sends Host: testserver; allow it explicitly for this test only.
+    monkeypatch.setenv("VULNFORGE_DASHBOARD_ALLOWED_HOSTS", "testserver")
     async def fetch_root():
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=server.app),base_url="http://testserver") as client:
             return await client.get("/")
