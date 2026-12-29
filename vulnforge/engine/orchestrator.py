@@ -414,7 +414,7 @@ class BrowserDiscoveryStage(Stage):
             ctx.browser_discovered_endpoints = record.get("discovered_endpoints", [])
             ctx.intelligence.setdefault("browser_discovery", record)
             ctx.emit("stage", f"Browser discovery: {len(ctx.browser_discovered_endpoints)} observed API route candidate(s); {record.get('request_count', 0)} governed request(s); no finding promoted")
-        except (RuntimeError, ValueError, PermissionError, TypeError) as exc:
+        except Exception as exc:
             record = {"status": "NOT_RUN", "reason_type": type(exc).__name__,
                       "discovered_endpoints": [], "finding_promoted": False}
             ctx.browser_discovery = record
