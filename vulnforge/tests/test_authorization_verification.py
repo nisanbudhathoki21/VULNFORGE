@@ -50,6 +50,14 @@ def test_explicit_cross_account_test_verifies_and_redacts(mock_server,tmp_path):
     con=sqlite3.connect(tmp_path/"verify.db")
     raw=" ".join(r[0] for r in con.execute("select data_json from exchanges where url like '%/authz/orders%'"))
     assert "alice@example.test" not in raw and '"x-lab-user":"alice"' not in raw
+    bola_rows=con.execute("select data_json from exchanges where module like 'authorization-test-%'").fetchall()
+    assert len(bola_rows)==3
+    import json
+    for (stored,) in bola_rows:
+        exchange=json.loads(stored)
+        assert exchange["response_body"]==""
+        assert exchange["request_body"]==""
+        assert exchange["authorization_bodies_stored"] is False
 
 
 def test_authorization_plan_is_blocked_without_explicit_active_mode(mock_server):
