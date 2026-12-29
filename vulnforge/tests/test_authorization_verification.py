@@ -1,7 +1,7 @@
 from vulnforge.core.authorization import AuthorizationContext
 from vulnforge.core.store import Store
 from vulnforge.engine.orchestrator import ScanConfig, run_scan
-from vulnforge.engine.verification import _sensitive_values_match_baseline
+from vulnforge.engine.verification import _sensitive_values_match_baseline, expand_authorization_specs
 
 
 def test_explicit_cross_account_test_verifies_and_redacts(mock_server,tmp_path):
@@ -88,3 +88,29 @@ def test_masked_or_transformed_sensitive_values_do_not_confirm_bola():
     assert not _sensitive_values_match_baseline(baseline, masked, repeated_masked, ["email"])
     assert _sensitive_values_match_baseline(baseline, baseline, baseline, ["email"])
     assert not _sensitive_values_match_baseline(baseline, baseline, baseline, [])
+
+def test_multi_identity_bola_specs_expand_without_openapi():
+    config = {
+        "identities": {
+            "owner": {"headers": {"X-Lab-User": "alice"}},
+            "viewer": {"headers": {"X-Lab-User": "bob"}},
+            "auditor": {"headers": {"X-Lab-User": "carol"}},
+        },
+        "authorization_tests": [{
+            "url": "/api/orders/synthetic-1",
+            "owner_identity": "owner",
+            "other_identities": ["viewer", "auditor"],
+            "owner_field": "owner_id",
+            "owner_value": "alice",
+            "sensitive_fields": ["email"],
+            "identity_assertion": {
+                "header": "X-Lab-User",
+                "owner_value": "alice",
+                "other_values": {"viewer": "bob", "auditor": "carol"},
+            },
+        }],
+    }
+    expanded = expand_authorization_specs(config)
+    assert [x["other_identity"] for x in expanded] == ["viewer", "auditor"]
+    assert [x["identity_assertion"]["other_value"] for x in expanded] == ["bob", "carol"]
+    assert all(x["url"] == "/api/orders/synthetic-1" for x in expanded)
