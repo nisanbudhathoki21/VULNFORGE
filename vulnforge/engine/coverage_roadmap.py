@@ -204,7 +204,7 @@ def validate_roadmap(known_registry_ids: set) -> List[str]:
 
 def render_coverage_markdown() -> str:
     """Render docs/COVERAGE_MATRIX.md from the registry and roadmap (single source of truth)."""
-    from .vulnerability_registry import VULNERABILITY_CLASSES, SUPPORTED_STATUSES
+    from .vulnerability_registry import VULNERABILITY_CLASSES
     from collections import Counter
 
     lines: List[str] = [

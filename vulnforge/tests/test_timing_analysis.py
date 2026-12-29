@@ -1,5 +1,4 @@
 """Timing analysis: noise controls, outliers, sample minimums, and the rule that timing never confirms anything."""
-import pytest
 
 from vulnforge.research.timing import TimingPolicy, analyse, group_stats, trim_outliers
 
@@ -126,3 +125,4 @@ def test_a_spike_that_leaves_fewer_than_the_minimum_is_explained_as_insufficient
     # Five samples with one trimmed leaves four: the minimum (5) is not met, so the label says so.
     r = analyse(_obs([3.0, 3.1, 2.9, 3.2, 3.0]), _obs([405.0, 3.0, 3.1, 2.9, 3.2]))
     assert r["label"] == "INSUFFICIENT_SAMPLES" and r["probe"]["n_kept"] == 4
+

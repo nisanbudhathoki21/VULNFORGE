@@ -1,7 +1,7 @@
 """Offline, evidence-linked attack-path leads; this module never issues network requests."""
 from __future__ import annotations
 import hashlib
-from typing import Any, Dict, Iterable, List, Set
+from typing import Any, List, Set
 
 from ..core.models import AttackPathRecord
 

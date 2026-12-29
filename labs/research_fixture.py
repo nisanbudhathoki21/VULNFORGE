@@ -124,8 +124,8 @@ def create_research_server(mode: str, port: int = 0, seed=None, on_post=None):
                 time.sleep(delay)                      # symmetric server-side jitter, all requests
             if mode == "timing-leak":
                 with lock:
-                    delay = rng.uniform(0.0, 0.004)
-                time.sleep(delay)                      # small jitter on every request
+                    delay = 0.020 + rng.uniform(0.0, 0.004)
+                time.sleep(delay)                      # fixed 20 ms base + small jitter on every request (control noise fix)
             if mode == "always500":
                 return self._send(500, "application/json", '{"error":"internal"}')
             if mode == "auth-gated" and self.headers.get("X-Lab-Auth") != "lab-token":

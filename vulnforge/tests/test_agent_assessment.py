@@ -6,7 +6,6 @@ import pytest
 
 from vulnforge.core.authorization import AuthorizationContext
 from vulnforge.engine.orchestrator import ScanConfig, run_scan
-from vulnforge.agent import evidence as EV
 from vulnforge.agent.hypotheses import Hypothesis, generate_hypotheses
 from vulnforge.agent.loop import run_assessment
 from vulnforge.agent.memory import AssessmentMemory

@@ -24,8 +24,8 @@ import importlib
 import logging
 import pkgutil
 import re
-from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Type
+from dataclasses import dataclass
+from typing import Any, Callable, Dict, List, Optional, Tuple, Type
 
 from ..core.models import Finding, ScanContext
 

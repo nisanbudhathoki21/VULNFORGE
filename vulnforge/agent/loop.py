@@ -13,9 +13,10 @@ from ..engine.orchestrator import run_scan
 from ..engine.vulnerability_registry import build_vulnerability_matrix  # noqa: F401  (documents the matrix source)
 from . import evidence as EV
 from .hypotheses import (Hypothesis, CONFIRMED_BY_SCANNER, OPEN_UNRESOLVED, PROPOSED, REFUTED_IN_TESTED_SCOPE, UNTESTED,
-                         generate_hypotheses)
+                         generate_hypotheses, hypotheses_from_specialists)
 from .memory import AssessmentMemory
 from .planner import NEEDS_APPROVAL, RUN, SENSITIVE_CLASSES, plan
+from .specialists import investigate
 
 # Scanner matrix status -> hypothesis status. Anything not clearly CONFIRMED or TESTED_CLEAN stays open.
 class AssessmentStopped(Exception):
@@ -43,7 +44,7 @@ def _resolve(hyps: Dict[str, Any], matrix: Dict[str, str], ran: List[str]) -> No
 def run_assessment(base_config, authorization, memory: AssessmentMemory, *, assessment_id: str,
                    max_rounds: int = 3, approvals: FrozenSet[str] = frozenset(),
                    sensitive: FrozenSet[str] = SENSITIVE_CLASSES, control=None,
-                   persist: Optional[Callable[[Any], None]] = None) -> Dict[str, Any]:
+                   persist: Optional[Callable[[Any], None]] = None, provider: str = "deterministic") -> Dict[str, Any]:
     """Run one attempt of an assessment. Re-running the same id resumes from the persisted memory."""
     memory.new_assessment(assessment_id, base_config.target)
     hyps: Dict[str, Dict[str, Any]] = {h["hypothesis_id"]: h for h in memory.load_hypotheses(assessment_id)}
@@ -70,7 +71,19 @@ def run_assessment(base_config, authorization, memory: AssessmentMemory, *, asse
 
     while True:
         snap = EV.snapshot(ctx)
-        for h in generate_hypotheses(snap):
+        if provider == "deterministic":
+            specialist_reports = investigate(snap, provider=provider)
+        else:
+            from .llm import llm_call_budget
+            used_calls = sum(max(0, int(row.get("report", {}).get("call_count", 0) or 0))
+                             for row in memory.history(assessment_id).get("specialist_reports", []))
+            remaining_calls = max(0, llm_call_budget() - used_calls)
+            specialist_reports = investigate(snap, provider=provider, max_llm_calls=remaining_calls)
+        memory.record_specialist_reports(assessment_id, round_no, specialist_reports)
+        # Both the core rules and the specialist roster feed the same hypothesis store.
+        # Specialist leads remain proposals and cannot directly create scan findings.
+        new_hypotheses = generate_hypotheses(snap) + hypotheses_from_specialists(specialist_reports)
+        for h in new_hypotheses:
             d = h.to_dict()
             if d["hypothesis_id"] not in hyps:
                 hyps[d["hypothesis_id"]] = d
@@ -89,7 +102,8 @@ def run_assessment(base_config, authorization, memory: AssessmentMemory, *, asse
                        "decisions": items, "scheduled_for_next_round": scheduled,
                        "snapshot": {"endpoints": len(snap["endpoints"]), "parameters": len(snap["parameters"]),
                                     "correlations": len(snap["correlations"]),
-                                    "dashboard_observed": snap["dashboard_observed"]}})
+                                    "dashboard_observed": snap["dashboard_observed"]},
+                       "specialists": specialist_reports})
         # A pending approval blocks only its own class. Other permitted classes still run this round.
         if not scheduled:
             break
@@ -131,10 +145,12 @@ def run_assessment(base_config, authorization, memory: AssessmentMemory, *, asse
     verified = [f for f in (last_ctx.findings if last_ctx else []) if getattr(f, "status", "") == "VERIFIED"]
     return {
         "assessment_id": assessment_id,
-        "reasoning": REASONING_PROVIDER,
+        "reasoning": REASONING_PROVIDER if provider == "deterministic" else f"{provider} LLM specialists + deterministic policy gates",
+        "investigation_model": "specialist-roster-v1 (deterministic)" if provider == "deterministic" else f"llm-specialist-v1 ({provider}; hypotheses only)",
         "stop_reason": stop_reason,
         "rounds": rounds,
         "hypotheses": list(hyps.values()),
+        "specialist_reports": memory.history(assessment_id).get("specialist_reports", []),
         "scanner_verified_findings": [{"id": f.id, "title": f.title, "endpoint": f.endpoint, "status": f.status}
                                       for f in verified],
         "pending_approvals": sorted(set(pending)),

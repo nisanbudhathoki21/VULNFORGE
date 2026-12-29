@@ -23,12 +23,13 @@ from ..engine.vulnerability_registry import PROFILE_NAMES
 from ..core.store import Store
 from .loop import AssessmentStopped, run_assessment
 from .memory import AssessmentMemory
+from .llm import LLMConfigurationError, validate_provider_configuration
 
 PENDING, RUNNING, PAUSED, AWAITING_APPROVAL = "CREATED", "RUNNING", "PAUSED", "AWAITING_APPROVAL"
 COMPLETED, STOPPED, FAILED, INTERRUPTED = "COMPLETED", "STOPPED", "FAILED", "INTERRUPTED"
 ACTIVE_STATES = {RUNNING, PAUSED}
 SAFETY_MODES = ("safe-active", "lab")
-PROVIDERS = ("deterministic",)          # the LLM providers are registered in vulnforge.agent.llm
+PROVIDERS = ("deterministic", "openai", "anthropic", "gemini", "openai-compatible", "ollama")
 ID_RE = re.compile(r"^asm-[0-9a-f]{12}$")
 
 
@@ -142,11 +143,16 @@ class AssessmentManager:
             raise ServiceError("max_rounds must be between 1 and 5.")
         if provider not in PROVIDERS:
             raise ServiceError("Unknown reasoning provider.")
+        try:
+            provider_settings = validate_provider_configuration(provider)
+        except LLMConfigurationError as exc:
+            raise ServiceError(str(exc)) from exc
         scope = parse_target(target, safety_mode)
         assessment_id = "asm-" + uuid.uuid4().hex[:12]
         config = {"target": scope["origin"], "host": scope["host"], "port": scope["port"],
                   "loopback": scope["loopback"], "safety_mode": safety_mode, "test_profile": test_profile,
-                  "max_rounds": int(max_rounds), "provider": provider}
+                  "max_rounds": int(max_rounds), "provider": provider,
+                  "provider_model": provider_settings.model}
         mem = AssessmentMemory(str(self._db_path(assessment_id)))
         mem.new_assessment(assessment_id, scope["origin"], config)
         mem.close()
@@ -169,7 +175,7 @@ class AssessmentManager:
             allowed_hosts=[c["host"]], allowed_ports=[c["port"]], allowed_methods=["GET"],
             allow_private=bool(c["loopback"]), authorization_confirmed=True,
             active_requested=True, test_profile=c["test_profile"])
-        return cfg, auth, int(c["max_rounds"])
+        return cfg, auth, int(c["max_rounds"]), str(c.get("provider", "deterministic"))
 
     def _start(self, assessment_id: str) -> None:
         with self._lock:
@@ -178,20 +184,20 @@ class AssessmentManager:
                 return
             control = _Control()
             self._controls[assessment_id] = control
-            cfg, auth, max_rounds = self._build(assessment_id)
+            cfg, auth, max_rounds, provider = self._build(assessment_id)
             self._auth[assessment_id] = auth
-            thread = threading.Thread(target=self._worker, args=(assessment_id, cfg, auth, max_rounds, control),
+            thread = threading.Thread(target=self._worker, args=(assessment_id, cfg, auth, max_rounds, provider, control),
                                       name=f"assessment-{assessment_id}", daemon=True)
             self._threads[assessment_id] = thread
             thread.start()
 
-    def _worker(self, assessment_id, cfg, auth, max_rounds, control) -> None:
+    def _worker(self, assessment_id, cfg, auth, max_rounds, provider, control) -> None:
         mem = AssessmentMemory(str(self._db_path(assessment_id)))
         store = Store(self.scan_db_path)
         try:
             mem.set_status(assessment_id, RUNNING)
             result = run_assessment(cfg, auth, mem, assessment_id=assessment_id, max_rounds=max_rounds,
-                                    control=control, persist=store.save_scan)
+                                    control=control, persist=store.save_scan, provider=provider)
             if control.stop_requested:
                 mem.set_status(assessment_id, STOPPED, "Stopped by operator.")
             elif result["pending_approvals"]:
@@ -298,6 +304,7 @@ class AssessmentManager:
         return {"assessment_id": row["assessment_id"], "target": row["target"], "status": row["status"],
                 "status_note": row["error"], "safety_mode": c.get("safety_mode"), "test_profile": c.get("test_profile"),
                 "max_rounds": c.get("max_rounds"), "provider": c.get("provider"),
+                "provider_model": c.get("provider_model", "deterministic-rules"),
                 "created_at": row["created_at"], "updated_at": row["updated_at"]}
 
     def get(self, assessment_id: str) -> Dict[str, Any]:
@@ -310,6 +317,7 @@ class AssessmentManager:
             mem.close()
         return {"assessment": self._summary(row), "rounds": hist["rounds"], "decisions": hist["decisions"],
                 "hypotheses": hist["hypotheses"], "approvals": hist["approvals"],
+                "specialist_reports": hist.get("specialist_reports", []),
                 "integrity_ok": integrity,
                 "reasoning_summary": reasoning_summary(hist),
                 "notice": "Hypotheses are proposals. Only scanner-verified findings are results; see the findings endpoint."}
@@ -342,4 +350,8 @@ def reasoning_summary(hist: Dict[str, Any]) -> List[str]:
         statuses[h["status"]] = statuses.get(h["status"], 0) + 1
     if statuses:
         lines.append("Hypotheses: " + ", ".join(f"{k.lower().replace('_', ' ')} {v}" for k, v in sorted(statuses.items())) + ".")
+    specialist_reports = hist.get("specialist_reports", [])
+    if specialist_reports:
+        lead_count = sum(len(item.get("report", {}).get("leads", [])) for item in specialist_reports)
+        lines.append(f"Specialist investigation: {len(specialist_reports)} durable report(s), {lead_count} evidence-linked lead(s).")
     return lines

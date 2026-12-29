@@ -87,4 +87,19 @@ def plan(hypotheses: Iterable[Hypothesis], *, config, authorization,
             items.append(PlanItem(class_id, NEEDS_APPROVAL,
                                   "Sensitive operation: human approval is required before it can run.", ids, in_scope)); continue
         items.append(PlanItem(class_id, RUN, "Evidence supports this hypothesis and every gate allows it.", ids, in_scope))
+
+    # LLM and deterministic specialists may identify meaningful classes before the engine has
+    # an independently tested verifier for them. Record an explicit non-execution decision so
+    # an unsupported hypothesis cannot silently look scheduled or be mistaken for coverage.
+    known = set(CATALOG)
+    unsupported = sorted({h.class_id for h in hyps if h.class_id not in known})
+    for class_id in unsupported:
+        mine = [h for h in hyps if h.class_id == class_id]
+        items.append(PlanItem(
+            class_id,
+            SKIP,
+            "No independently verified active verifier is registered for this class; retain as a research hypothesis only.",
+            [h.hypothesis_id for h in mine],
+            sorted({target for h in mine for target in h.evidence}),
+        ))
     return items

@@ -1,0 +1,176 @@
+# VULNFORGE continuous integration.
+#
+# Jobs
+#   lint          ruff (correctness rules), compileall, lock-file drift check
+#   test-linux    full suite on Python 3.10-3.13; optional components are REQUIRED (no silent skips)
+#   test-windows  full suite on Windows; POSIX-only skips are allowlisted in scripts/check_skips.py
+#   package       sdist + wheel build, fresh-venv install from the wheel, CLI smoke test
+#
+# Every test job writes JUnit XML and the skip report to an artifact, uploaded even on failure.
+name: CI
+
+on:
+  push:
+    branches: [main, phase2-foundation]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  PYTHONUTF8: "1"
+  # Missing optional components (Playwright, Chromium, Node.js, FastAPI) fail the run instead of skipping.
+  VULNFORGE_REQUIRE_OPTIONAL: "1"
+
+jobs:
+  lint:
+    name: Lint and lock check (Ubuntu, Python 3.12)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.14.0"
+      - name: Install locked dev dependencies (hash-verified)
+        run: |
+          python -m pip install --require-hashes -r requirements/dev.txt
+          python -m pip install --no-deps -e .
+      - name: ruff check
+        run: ruff check --output-format=github .
+      - name: compileall
+        run: python -m compileall -q vulnforge labs
+      - name: Lock files match their inputs
+        run: |
+          scripts/lock_requirements.sh
+          git diff --exit-code -- requirements || {
+            echo "requirements/*.txt is out of date. Run scripts/lock_requirements.sh and commit the result."
+            exit 1
+          }
+
+  test-linux:
+    name: Tests (Ubuntu, Python ${{ matrix.python-version }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install locked dependencies (hash-verified)
+        run: |
+          lock=requirements/dev.txt
+          if [ "${{ matrix.python-version }}" = "3.10" ]; then lock=requirements/py310/dev.txt; fi
+          python -m pip install --require-hashes -r "$lock"
+          python -m pip install --no-deps -e .
+      - name: Install Chromium for dashboard UI tests
+        run: python -m playwright install --with-deps chromium
+      - name: Run full test suite
+        run: |
+          mkdir -p test-results
+          python -m pytest vulnforge/tests labs -q -rfEs --junitxml=test-results/junit.xml 2>&1 | tee test-results/pytest.log
+      - name: Check skips against the allowlist
+        if: always()
+        run: python scripts/check_skips.py test-results/junit.xml --platform linux | tee test-results/skips.txt
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-linux-py${{ matrix.python-version }}
+          path: test-results/
+          retention-days: 14
+
+  test-windows:
+    name: Tests (Windows, Python 3.13)
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install locked dependencies (hash-verified)
+        run: |
+          python -m pip install --require-hashes -r requirements/dev.txt
+          python -m pip install --no-deps -e .
+      - name: Install Chromium for dashboard UI tests
+        run: python -m playwright install chromium
+      - name: Keyring smoke test (secret storage on Windows)
+        run: |
+          set -euo pipefail
+          kr="$RUNNER_TEMP/vf-smoke/evidence_keyring.json"
+          python -m vulnforge keyring init --keyring "$kr"
+          python -m vulnforge keyring status --keyring "$kr"
+          if python -m vulnforge keyring init --keyring "$kr"; then echo "re-init must be refused"; exit 1; fi
+      - name: Run Windows evidence and dashboard coverage first
+        run: |
+          mkdir -p test-results
+          python -m pytest vulnforge/tests/test_evidence_integrity.py vulnforge/tests/test_evidence_cli_e2e.py \
+            vulnforge/tests/test_p6_cli_e2e.py vulnforge/tests/test_dashboard_ui.py vulnforge/tests/test_dashboard_guard.py \
+            -q -rfEs --junitxml=test-results/junit-windows-required.xml 2>&1 | tee test-results/pytest-required.log
+      - name: Run full test suite
+        run: |
+          python -m pytest vulnforge/tests labs -q -rfEs --junitxml=test-results/junit.xml 2>&1 | tee test-results/pytest.log
+      - name: Check skips against the allowlist
+        if: always()
+        run: python scripts/check_skips.py test-results/junit.xml --platform windows | tee test-results/skips.txt
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-windows
+          path: test-results/
+          retention-days: 14
+
+  package:
+    name: Package build and install (Ubuntu, Python 3.12)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build sdist and wheel
+        run: |
+          python -m pip install --require-hashes -r requirements/dev.txt
+          python -m build --sdist --wheel --outdir dist/
+      - name: Install wheel into a clean virtualenv and smoke-test the CLI
+        run: |
+          python -m venv "$RUNNER_TEMP/clean"
+          # Install the wheel with the dashboard extra. Run checks from outside the checkout so the
+          # installed package, not the source tree, is what gets imported.
+          "$RUNNER_TEMP/clean/bin/python" -m pip install "$(ls dist/*.whl)[dashboard]"
+          "$RUNNER_TEMP/clean/bin/python" -m pip check
+          cd "$RUNNER_TEMP"
+          "$RUNNER_TEMP/clean/bin/vulnforge" --help > /dev/null
+          "$RUNNER_TEMP/clean/bin/python" -c "import vulnforge, vulnforge.dashboard as d; print('installed from', vulnforge.__file__)"
+      - name: Upload distributions
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+          retention-days: 14

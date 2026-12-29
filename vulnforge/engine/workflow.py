@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import hashlib
 from collections import defaultdict
-from typing import Any, Dict, List
+from typing import Any, Dict
 from urllib.parse import urljoin
 
 from .normalize import canonicalize

@@ -28,7 +28,14 @@ vulnforge dashboard --host 127.0.0.1 --port 8000
 
 The UI is served from package-owned local assets and reads persisted scan, endpoint, finding, evidence, test, control, differential, exchange, and event records from the canonical store. Its dark, multi-pane workbench brings the target map, HTTP history, request/response inspection, finding distribution, and scan events together on one screen. Everything shown is backed by stored records; empty databases show empty states rather than fabricated traffic or findings. Active scan progress is backed by persisted engine events. The dashboard is not a general-purpose proxy.
 
-The project includes `vulnforge.db` in the repository root (pre-populated with synthetic loopback training-lab assessments on `127.0.0.1:9001`, `127.0.0.1:9002`, and `127.0.0.1:9003` so the workbench opens with real stored lab traffic, findings, and events immediately) plus an empty schema-only template at `data/vulnforge.db` (20 tables, schema version 3, zero scan records). Do not commit databases containing private or real-world target scans to a public repository.
+The tracked file `data/vulnforge.db` is an empty schema-only template (20 tables, schema version 3, zero scan records). The root `vulnforge.db` is local QA/demo data. It is **not tracked** and is ignored by git. It is not in a clean checkout, so the dashboard and CLI start empty there. To get demo data, generate it from the loopback training labs:
+
+```bash
+python scripts/make_demo_db.py --out demo/vulnforge-demo.db --keyring ~/.config/vulnforge/demo_keyring.json
+VULNFORGE_SCAN_DB_PATH=demo/vulnforge-demo.db vulnforge dashboard
+```
+
+The generator copies the template, starts the labs on `127.0.0.1:9001`–`9003`, runs one scan per lab through the normal CLI, stops the labs, and writes `demo-summary.json`. It never writes to the root `vulnforge.db`. The scanner output is real, but IDs, timestamps, and timings differ between runs. Do not commit databases containing private or real-world target scans to a public repository.
 
 ## Run an authorized assessment
 
@@ -104,11 +111,14 @@ There is no second scanner implementation or legacy database layer in the runtim
 ## Tests and checks
 
 ```bash
-python -m pytest -q
-git diff --check
+ruff check .
 python -m compileall -q vulnforge labs
+VULNFORGE_REQUIRE_OPTIONAL=1 python -m pytest vulnforge/tests labs -q -rfEs
+git diff --check
 node --check vulnforge/dashboard_static/app.js
 ```
+
+Install from the hash-locked files (`requirements/`, see `requirements/README.md`) to match CI. Set `VULNFORGE_REQUIRE_OPTIONAL=1` so a missing Playwright, Chromium, or Node.js fails the run instead of skipping it. Contributor guidance is in [CONTRIBUTING.md](CONTRIBUTING.md) and the security policy in [SECURITY.md](SECURITY.md).
 
 Dashboard/API tests use local mock targets. End-to-end lab tests verify both vulnerable and patched behavior, severity-specific planning, stored reports, and conservative finding outcomes. See `docs/LINUX_INSTALL_AND_TEST.md`, `docs/MILESTONE_COVERAGE.md`, and `docs/QUALITY_REPORT.md` for exact validation results and explicit gaps.
 

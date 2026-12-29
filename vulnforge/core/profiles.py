@@ -6,7 +6,7 @@ and never switched silently. Active testing classes are only reachable in
 the profiles that explicitly list them.
 """
 from __future__ import annotations
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import List
 
 
@@ -69,7 +69,6 @@ PROFILES = {
 }
 
 # Explicit safety modes are aliases with conservative limits, not broader check sets.
-from dataclasses import replace
 PROFILES["safe-active"] = replace(PROFILES["standard"], name="safe-active",
     description="Opt-in, low-rate active mode; only configured supported modules run.",
     requests_per_second=2.0, max_requests=1000, active_check_classes=["configured_authorization","cors_origin_reflection","open_redirect_validation","sql_injection_validation","reflected_input_validation","json_type_confusion","exposed_file_probe"])

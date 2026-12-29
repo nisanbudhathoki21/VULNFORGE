@@ -1,0 +1,222 @@
+{
+  "lab": "labs/xss/app.py",
+  "notes": "Ground truth written before the investigation ran. Entries 1-19 are the core set; entries 20-27 are harder variants. Label correction: the csp-unsafe route calls layout(), so its root is layout. The first run was scored against the original label cspu_v1 (root causes 15/17, both mismatches label errors). The correction was made after that run and is disclosed in docs/XSS_RESEARCH.md.",
+  "entries": [
+    {
+      "method": "GET",
+      "endpoint": "/api/v1/search",
+      "parameter": "q",
+      "expected": "Confirmed",
+      "root": "layout",
+      "context": "html_text"
+    },
+    {
+      "method": "GET",
+      "endpoint": "/api/v1/profile/{name}",
+      "parameter": "name",
+      "expected": "Confirmed",
+      "root": "layout",
+      "context": "html_text"
+    },
+    {
+      "method": "GET",
+      "endpoint": "/api/v1/news/{slug}",
+      "parameter": "slug",
+      "expected": "Confirmed",
+      "root": "layout",
+      "context": "html_text"
+    },
+    {
+      "method": "GET",
+      "endpoint": "/api/v1/greet",
+      "parameter": "name",
+      "expected": "Confirmed",
+      "root": "greet_v1",
+      "context": "attr_dq"
+    },
+    {
+      "method": "GET",
+      "endpoint": "/api/v1/link",
+      "parameter": "next",
+      "expected": "Confirmed",
+      "root": "link_v1",
+      "context": "attr_url"
+    },
+    {
+      "method": "GET",
+      "endpoint": "/api/v1/js",
+      "parameter": "cb",
+      "expected": "Confirmed",
+      "root": "js_v1",
+      "context": "script_dq"
+    },
+    {
+      "method": "GET",
+      "endpoint": "/api/v1/note",
+      "parameter": "note",
+      "expected": "Confirmed",
+      "root": "note_v1",
+      "context": "rcdata"
+    },
+    {
+      "method": "GET",
+      "endpoint": "/api/v1/style",
+      "parameter": "c",
+      "expected": "Confirmed",
+      "root": "style_v1",
+      "context": "style"
+    },
+    {
+      "method": "GET",
+      "endpoint": "/api/v1/comment",
+      "parameter": "c",
+      "expected": "Confirmed",
+      "root": "comment_v1",
+      "context": "comment"
+    },
+    {
+      "method": "GET",
+      "endpoint": "/api/v1/event",
+      "parameter": "h",
+      "expected": "Confirmed",
+      "root": "event_v1",
+      "context": "attr_event"
+    },
+    {
+      "method": "GET",
+      "endpoint": "/api/v1/ua",
+      "parameter": "X-Display-Name",
+      "expected": "Confirmed",
+      "root": "ua_v1",
+      "context": "html_text"
+    },
+    {
+      "method": "POST",
+      "endpoint": "/api/v1/feedback",
+      "parameter": "message",
+      "expected": "Confirmed",
+      "root": "feedback_v1",
+      "context": "html_text"
+    },
+    {
+      "method": "GET",
+      "endpoint": "/api/v1/sanitized",
+      "parameter": "q",
+      "expected": "Confirmed",
+      "root": "layout",
+      "context": "html_text"
+    },
+    {
+      "method": "GET",
+      "endpoint": "/api/v1/csp",
+      "parameter": "q",
+      "expected": "Mitigated",
+      "root": "layout",
+      "context": "html_text"
+    },
+    {
+      "method": "GET",
+      "endpoint": "/api/v1/encoded",
+      "parameter": "q",
+      "expected": "Rejected",
+      "root": null,
+      "context": null
+    },
+    {
+      "method": "GET",
+      "endpoint": "/api/v1/strong",
+      "parameter": "q",
+      "expected": "Rejected",
+      "root": null,
+      "context": null
+    },
+    {
+      "method": "GET",
+      "endpoint": "/api/v1/echo",
+      "parameter": "q",
+      "expected": "Rejected",
+      "root": null,
+      "context": null
+    },
+    {
+      "method": "GET",
+      "endpoint": "/api/v1/json-embed",
+      "parameter": "q",
+      "expected": "Rejected",
+      "root": null,
+      "context": null
+    },
+    {
+      "method": "GET",
+      "endpoint": "/api/v1/plain",
+      "parameter": "q",
+      "expected": "Rejected",
+      "root": null,
+      "context": null
+    },
+    {
+      "method": "GET",
+      "endpoint": "/api/v1/mixed",
+      "parameter": "q",
+      "expected": "Confirmed",
+      "root": "mixed_v1",
+      "context": "html_text"
+    },
+    {
+      "method": "GET",
+      "endpoint": "/api/v1/sq-attr",
+      "parameter": "v",
+      "expected": "Confirmed",
+      "root": "sq_v1",
+      "context": "attr_sq"
+    },
+    {
+      "method": "GET",
+      "endpoint": "/api/v1/uq-attr",
+      "parameter": "v",
+      "expected": "Confirmed",
+      "root": "uq_v1",
+      "context": "attr_uq"
+    },
+    {
+      "method": "GET",
+      "endpoint": "/api/v1/word-filter",
+      "parameter": "q",
+      "expected": "Confirmed",
+      "root": "filter_v1",
+      "context": "html_text"
+    },
+    {
+      "method": "GET",
+      "endpoint": "/api/v1/csp-unsafe",
+      "parameter": "q",
+      "expected": "Confirmed",
+      "root": "layout",
+      "context": "html_text"
+    },
+    {
+      "method": "GET",
+      "endpoint": "/api/v1/json-api",
+      "parameter": "q",
+      "expected": "Rejected",
+      "root": null,
+      "context": null
+    },
+    {
+      "method": "GET",
+      "endpoint": "/api/v1/template",
+      "parameter": "q",
+      "expected": "Confirmed",
+      "root": "tpl_v1",
+      "context": "script_tpl"
+    },
+    {
+      "method": "GET",
+      "endpoint": "/api/v1/line-comment",
+      "parameter": "q",
+      "expected": "Confirmed",
+      "root": "lc_v1",
+      "context": "script_code"
+    }
+  ]
+}

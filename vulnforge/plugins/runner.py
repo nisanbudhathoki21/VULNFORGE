@@ -15,12 +15,12 @@ from __future__ import annotations
 
 import logging
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from ..core.identity import split_duplicates
 from ..core.lifecycle import cap_passive, legacy_for_state, state_for_legacy
-from ..core.models import Finding, STATUS_CANDIDATE
+from ..core.models import Finding
 from ..core.redaction import redact_text
 from .base import DetectorPlugin
 

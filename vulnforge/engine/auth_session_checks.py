@@ -14,7 +14,7 @@ import re
 import secrets
 import time
 import uuid
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 from urllib.parse import urlsplit
 
 from ..core.models import EvidenceItem, Finding, PlannedTest, STATUS_LIKELY, STATUS_VERIFIED

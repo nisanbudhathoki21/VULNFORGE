@@ -1,8 +1,6 @@
 """Batch 11 (live slice): the JSON type-confusion family through the real Requester against the loopback fixture."""
 import asyncio
-from types import SimpleNamespace
 
-import pytest
 
 from labs.research_fixture import create_research_server
 from vulnforge.core.authorization import AuthorizationContext

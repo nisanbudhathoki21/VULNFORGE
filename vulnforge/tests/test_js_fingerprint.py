@@ -2,7 +2,7 @@
 from vulnforge.core.redaction import REDACTED
 from vulnforge.engine.jsanalysis import analyze_js
 from vulnforge.engine.fingerprint import fingerprint_pages
-from vulnforge.core.models import ScanContext, HttpExchange, ScanStats
+from vulnforge.core.models import ScanContext, HttpExchange
 from vulnforge.engine.crawler import PageParser
 
 

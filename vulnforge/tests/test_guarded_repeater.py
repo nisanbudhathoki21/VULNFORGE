@@ -2,18 +2,22 @@
 import asyncio
 import json
 import os
+import tempfile
 import uuid
+from pathlib import Path
 
 import pytest
 
-pytest.importorskip("fastapi")
+from vulnforge.tests._optional import optional_module
+
+optional_module("fastapi", "install the dashboard extra: pip install -e '.[dashboard]'")
 
 # The dashboard does not initialize a second or legacy database at import.
-os.environ.setdefault("VULNFORGE_SCAN_DB_PATH", f"/tmp/vf-research-{uuid.uuid4().hex}-scan.db")
-import vulnforge.dashboard as server
-from fastapi import HTTPException
-from vulnforge.core.authorization import AuthorizationContext
-from vulnforge.core.store import Store
+os.environ.setdefault("VULNFORGE_SCAN_DB_PATH", str(Path(tempfile.gettempdir()) / f"vf-research-{uuid.uuid4().hex}-scan.db"))
+import vulnforge.dashboard as server  # noqa: E402 (environment is set above, before the dashboard is imported)
+from fastapi import HTTPException  # noqa: E402 (environment is set above, before the dashboard is imported)
+from vulnforge.core.authorization import AuthorizationContext  # noqa: E402 (environment is set above, before the dashboard is imported)
+from vulnforge.core.store import Store  # noqa: E402 (environment is set above, before the dashboard is imported)
 
 
 def _source_store(tmp_path, mock_server, methods=("GET",)):

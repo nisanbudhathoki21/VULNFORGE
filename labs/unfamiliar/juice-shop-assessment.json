@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "name": "Juice Shop (OWASP, v20.5.0) unfamiliar-lab run 1",
+  "environment": "unfamiliar-lab",
+  "base_url": "http://127.0.0.1:3000/",
+  "profile": "lab",
+  "scope": {"allowed_hosts": ["127.0.0.1"], "allowed_ports": [3000], "allowed_methods": ["GET", "POST"]},
+  "budget": {"max_requests": 3000, "requests_per_second": 10, "max_concurrency": 4, "scan_timeout_s": 1800},
+  "evidence_dir": "evidence/juice-shop-run1"
+}

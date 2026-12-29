@@ -7,11 +7,9 @@ from __future__ import annotations
 
 import dataclasses
 import json
-import os
 import socket
 import subprocess
 import sys
-import threading
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -25,7 +23,7 @@ from vulnforge.core.store import Store
 from vulnforge.engine.orchestrator import ScanConfig, run_scan
 from vulnforge.engine.vulnerability_registry import VULNERABILITY_CLASSES, build_vulnerability_matrix
 from vulnforge.research import runner as R
-from vulnforge.research.json_candidates import Candidate, discover
+from vulnforge.research.json_candidates import discover
 
 REPO = Path(__file__).resolve().parents[2]
 TEST_TYPE = "json-type-confusion"

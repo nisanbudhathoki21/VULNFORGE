@@ -2,7 +2,6 @@ from vulnforge.core.outcomes import (
     RESULT_STATES,
     class_result_status,
     finding_result_status,
-    outcome_counts,
     test_result_status as result_status,
 )
 from vulnforge.report.json_report import build_report_dict

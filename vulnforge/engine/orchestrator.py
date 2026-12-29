@@ -23,11 +23,11 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional
 from urllib.parse import urljoin, urlsplit
 
-from ..core.models import ScanContext, ScanStats
-from ..core.profiles import Profile, get_profile
+from ..core.models import ScanContext
+from ..core.profiles import get_profile
 from .crawler import Crawler
 from .fingerprint import fingerprint_pages
-from .inventory import InventoryBuilder, make_endpoint
+from .inventory import InventoryBuilder
 from .jsanalysis import analyze_js
 from .normalize import canonicalize
 
@@ -879,7 +879,7 @@ class TestPlanningStage(Stage):
         from ..core.models import PlannedTest
         from ..core.profiles import get_profile
         from .methodology import build_test_methodology
-        from .vulnerability_registry import VULNERABILITY_CLASSES, build_vulnerability_matrix
+        from .vulnerability_registry import build_vulnerability_matrix
         from .verification import expand_authorization_specs
         specs=expand_authorization_specs(ctx.config.auth_data)
         bola_hypotheses=[h for h in ctx.hypotheses if h.category=="object-level-authorization"]
@@ -1214,7 +1214,7 @@ class PassiveChecksStage(Stage):
         report = last_load_report()
         ctx.plugin_load_issues = [issue.to_dict() for issue in (report.issues if report else ())]
         for issue in ctx.plugin_load_issues:
-            ctx.emit("error", "plugin load issue [{}] {}: {}".format(issue["kind"], issue["module"], issue["message"]))
+            ctx.emit("error", f"plugin load issue [{issue['kind']}] {issue['module']}: {issue['message']}")
         known = [f.fingerprint or finding_fingerprint(f) for f in ctx.findings]
         findings, executions = run_plugins(ctx, plugins, passive_only=True, known_fingerprints=known)
         ctx.plugin_executions = [record.to_dict() for record in executions]
@@ -1224,7 +1224,7 @@ class PassiveChecksStage(Stage):
         ctx.findings.extend(findings)
         suppressed = sum(record.duplicates_suppressed for record in executions)
         ctx.emit("stage", f"Passive checks: {len(findings)} observation(s), {suppressed} duplicate(s) suppressed; "
-                 f"{len(executions)} plugin(s) executed; no weak signal is auto-confirmed")
+                          f"{len(executions)} plugin(s) executed; no weak signal is auto-confirmed")
         return ctx
 
 

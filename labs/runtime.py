@@ -12,7 +12,7 @@ import secrets
 import threading
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, quote, urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 ATTACHMENTS = {
     "files/guide.txt": "Fictional attachment guide.",

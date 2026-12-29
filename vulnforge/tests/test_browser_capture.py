@@ -1,6 +1,5 @@
 import json
 from argparse import Namespace
-from types import SimpleNamespace
 
 import pytest
 

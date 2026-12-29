@@ -15,7 +15,7 @@ from vulnforge.research import differential as D
 from vulnforge.research import keyring as K
 
 ROOT = Path(__file__).resolve().parents[2]
-POSIX_ONLY = pytest.mark.skipif(os.name != "posix", reason="POSIX mode bits")
+POSIX_ONLY = pytest.mark.skipif(os.name != "posix", reason="POSIX mode bits: Windows uses NTFS ACLs; the Windows path is covered by test_windows_reports_that_the_owner_only_acl_was_not_verified")
 
 
 def _run(code: str, keyfile: Path) -> str:
@@ -231,3 +231,4 @@ def test_a_keyring_directory_created_for_an_override_path_is_private(tmp_path):
     assert target.exists()
     assert (target.parent.stat().st_mode & 0o777) == 0o700
     assert (target.stat().st_mode & 0o777) == 0o600
+

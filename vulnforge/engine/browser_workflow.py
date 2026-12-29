@@ -1,7 +1,6 @@
 """Optional browser workflow adapter; every HTTP request is delegated to Requester."""
 from __future__ import annotations
 
-import asyncio
 import inspect
 import json
 import os

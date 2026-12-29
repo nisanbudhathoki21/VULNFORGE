@@ -3,7 +3,6 @@ from __future__ import annotations
 import time
 import uuid
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit, urljoin
-from typing import Any
 
 from ..core.models import EvidenceItem, Finding, STATUS_VERIFIED
 

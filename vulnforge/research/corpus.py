@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 import unicodedata
 import urllib.parse
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
 
 PROVENANCE = "authored: VULNFORGE research engine (batch 11), no third-party payload text"
