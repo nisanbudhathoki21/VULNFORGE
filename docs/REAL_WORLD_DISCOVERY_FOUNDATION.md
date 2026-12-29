@@ -1,3 +1,5 @@
+> Historical note: this document describes the initial passive discovery increment. The current opt-in live browser and bounded local-source integrations are documented in `GOVERNED_SPA_DISCOVERY.md`.
+
 # Real-world discovery foundation (increment 1)
 
 ## What this increment does
