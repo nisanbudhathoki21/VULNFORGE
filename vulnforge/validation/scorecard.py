@@ -94,7 +94,7 @@ def score_benchmark(*,benchmark_id:str,target_environment:str,ground_truth:Itera
             verified=sum(1 for f in (scan.get("findings") or []) if str(f.get("status","")).upper()=="VERIFIED" and str(f.get("class_id",""))==case.class_id)
         executed=int(matrix.get("executed",0) or 0)
         candidates=int(matrix.get("reproduced_observations",0) or 0)+int(matrix.get("inconclusive",0) or 0)
-        tested=executed>0 or status in {"CONFIRMED","TESTED_CLEAN","INCONCLUSIVE","OBSERVATION_ONLY"}
+        tested=executed>0 or verified>0
         observed="VERIFIED" if verified else ("TESTED_NO_VERIFIED_FINDING" if tested else "UNTESTED")
         rows.append(CaseResult(case.case_id,case.target_id,case.class_id,case.expected,observed,status,verified,candidates))
         if not tested:

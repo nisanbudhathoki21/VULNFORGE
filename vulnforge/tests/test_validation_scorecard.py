@@ -39,3 +39,10 @@ def test_case_manifest_validation_is_strict():
     with pytest.raises(ValueError,match="VULNERABLE or PATCHED"):
         BenchmarkCase.from_dict({"case_id":"x","target_id":"a","class_id":"bola","expected":"MAYBE",
           "ground_truth_ref":"gt://x","evaluator":"e"})
+
+def test_tested_clean_label_without_execution_is_not_a_true_negative():
+    c=[case("no-run","app-a","bola","PATCHED")]
+    score=score_benchmark(benchmark_id="b",target_environment="staging",ground_truth=c,
+      scans={"no-run":{"vulnerability_matrix":[{"class_id":"bola","status":"TESTED_CLEAN","executed":0,"verified":0}]}},
+      minimum_positive=0,minimum_negative=0,minimum_targets=1,minimum_classes=1)
+    assert score.untested==1 and score.tn==0
