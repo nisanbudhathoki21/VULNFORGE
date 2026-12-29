@@ -12,7 +12,7 @@ Use schema `vulnforge-independent-ground-truth/v1`. Each case records a unique c
 - A VULNERABLE case counts as a false negative only when the relevant check executed and the matrix says TESTED_CLEAN.
 - A PATCHED case counts as a true negative only when the relevant check executed and the matrix says TESTED_CLEAN.
 - Blocked, unsupported, missing, observation-only and inconclusive cases are never counted as clean; they remain untested or inconclusive.
-- Candidate signals on patched controls are separately reported for manual adjudication.
+- Candidate signals on patched controls are separately reported and force `REVIEW_CANDIDATE_SIGNALS` until an evaluator adjudicates them.
 - The scorecard reports TP/FP/TN/FN, precision, recall, false-positive rate and case coverage.
 
 ## Qualification

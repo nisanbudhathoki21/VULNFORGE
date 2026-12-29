@@ -46,3 +46,12 @@ def test_tested_clean_label_without_execution_is_not_a_true_negative():
       scans={"no-run":{"vulnerability_matrix":[{"class_id":"bola","status":"TESTED_CLEAN","executed":0,"verified":0}]}},
       minimum_positive=0,minimum_negative=0,minimum_targets=1,minimum_classes=1)
     assert score.untested==1 and score.tn==0
+
+def test_patched_control_candidate_signals_require_manual_review():
+    cases=[case("v1","app-a","bola","VULNERABLE"),case("p1","app-b","bola","PATCHED")]
+    scans={"v1":{"vulnerability_matrix":[{"class_id":"bola","status":"CONFIRMED","verified":1,"executed":1}]},
+      "p1":{"vulnerability_matrix":[{"class_id":"bola","status":"TESTED_CLEAN","verified":0,"executed":1,"reproduced_observations":1}]}}
+    score=score_benchmark(benchmark_id="b",target_environment="staging",ground_truth=cases,scans=scans,
+      minimum_positive=1,minimum_negative=1,minimum_targets=2,minimum_classes=1)
+    assert score.candidate_on_patched==1
+    assert score.qualification=="REVIEW_CANDIDATE_SIGNALS"

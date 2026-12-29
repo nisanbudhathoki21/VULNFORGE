@@ -136,6 +136,7 @@ def score_benchmark(*,benchmark_id:str,target_environment:str,ground_truth:Itera
     elif untested or inconclusive: qualification="INCOMPLETE"
     elif fp: qualification="FAIL_FALSE_POSITIVE_GATE"
     elif fn: qualification="FAIL_MISSED_FINDING_GATE"
+    elif candidate_on_patched: qualification="REVIEW_CANDIDATE_SIGNALS"
     else: qualification="PASS_FOR_TESTED_CASES_ONLY"
     return Scorecard(datetime.now(timezone.utc).isoformat(),benchmark_id,target_environment,targets,classes,rows,
                      tp,fp,tn,fn,untested,inconclusive,tested_cases,conclusive,candidate_on_patched,
