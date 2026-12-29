@@ -40,3 +40,11 @@ def test_source_file_collection_rejects_non_directory_root(tmp_path):
     file.write_text("x = 1")
     with pytest.raises(ValueError, match="directory"):
         collect_source_files(file)
+
+def test_source_file_collection_stops_at_file_limit(tmp_path):
+    from vulnforge.webapi.framework_routes import collect_source_files
+    (tmp_path / "a.py").write_text("a=1")
+    (tmp_path / "b.py").write_text("b=1")
+    files, notes = collect_source_files(tmp_path, max_files=1)
+    assert len(files) == 1
+    assert any("file count limit reached" in note for note in notes)

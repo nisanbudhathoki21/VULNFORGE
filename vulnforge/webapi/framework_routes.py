@@ -6,6 +6,7 @@ No network requests or vulnerability verdicts are produced.
 """
 from __future__ import annotations
 import re
+import os
 from dataclasses import dataclass, asdict
 from pathlib import Path
 from typing import Iterable
@@ -110,29 +111,38 @@ def collect_source_files(root: str | Path, *, max_files: int = 1000, max_file_by
     files: list[Path] = []
     notes: list[str] = []
     total = 0
-    for item in sorted(base.rglob("*")):
-        try:
-            relative = item.relative_to(base)
-            if any(part in _SKIP_DIRS or part.startswith(".") for part in relative.parts):
-                continue
-            if item.is_symlink() or not item.is_file() or item.suffix.lower() not in _SOURCE_SUFFIXES:
-                continue
-            resolved = item.resolve(strict=True)
-            if not resolved.is_relative_to(base):
-                notes.append(f"{relative.as_posix()}: symlink/path escape skipped")
-                continue
-            size = resolved.stat().st_size
-            if size > max_file_bytes:
-                notes.append(f"{relative.as_posix()}: file-size limit skipped")
-                continue
-            if len(files) >= max_files:
-                notes.append(f"source file count limit reached ({max_files})")
-                break
-            if total + size > max_total_bytes:
-                notes.append(f"total source byte limit reached ({max_total_bytes})")
-                break
-            files.append(resolved)
-            total += size
-        except OSError as exc:
-            notes.append(f"{item.name}: {type(exc).__name__}")
+    stop = False
+    for current, directories, filenames in os.walk(base, topdown=True, followlinks=False):
+        current_path = Path(current)
+        directories[:] = sorted(d for d in directories
+                                if d not in _SKIP_DIRS and not d.startswith(".")
+                                and not (current_path / d).is_symlink())
+        for filename in sorted(filenames):
+            item = current_path / filename
+            try:
+                relative = item.relative_to(base)
+                if item.is_symlink() or item.suffix.lower() not in _SOURCE_SUFFIXES:
+                    continue
+                resolved = item.resolve(strict=True)
+                if not resolved.is_relative_to(base):
+                    notes.append(f"{relative.as_posix()}: symlink/path escape skipped")
+                    continue
+                size = resolved.stat().st_size
+                if size > max_file_bytes:
+                    notes.append(f"{relative.as_posix()}: file-size limit skipped")
+                    continue
+                if len(files) >= max_files:
+                    notes.append(f"source file count limit reached ({max_files})")
+                    stop = True
+                    break
+                if total + size > max_total_bytes:
+                    notes.append(f"total source byte limit reached ({max_total_bytes})")
+                    stop = True
+                    break
+                files.append(resolved)
+                total += size
+            except OSError as exc:
+                notes.append(f"{item.name}: {type(exc).__name__}")
+        if stop:
+            break
     return files, notes
