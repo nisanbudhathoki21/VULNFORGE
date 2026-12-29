@@ -1,6 +1,7 @@
 from vulnforge.core.authorization import AuthorizationContext
 from vulnforge.core.store import Store
 from vulnforge.engine.orchestrator import ScanConfig, run_scan
+from vulnforge.engine.verification import _sensitive_values_match_baseline
 
 
 def test_explicit_cross_account_test_verifies_and_redacts(mock_server,tmp_path):
@@ -71,3 +72,11 @@ def test_authorization_plan_is_blocked_without_explicit_active_mode(mock_server)
     assert authz["status"]=="BLOCKED"
     assert not result.context.verified_findings
     assert all(f.status!="VERIFIED" for f in result.context.findings)
+
+def test_masked_or_transformed_sensitive_values_do_not_confirm_bola():
+    baseline = {"owner": "alice", "email": "alice@example.test"}
+    masked = {"owner": "alice", "email": "a***@example.test"}
+    repeated_masked = {"owner": "alice", "email": "a***@example.test"}
+    assert not _sensitive_values_match_baseline(baseline, masked, repeated_masked, ["email"])
+    assert _sensitive_values_match_baseline(baseline, baseline, baseline, ["email"])
+    assert not _sensitive_values_match_baseline(baseline, baseline, baseline, [])

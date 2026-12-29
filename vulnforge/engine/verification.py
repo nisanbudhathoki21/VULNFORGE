@@ -23,6 +23,15 @@ def _field_observations(obj, owner_field, owner_value, sensitive_fields):
     return {"json_object":True,"owner_matches":obj.get(owner_field)==owner_value,
             "sensitive_fields_present":all(k in obj for k in sensitive_fields)}
 
+def _sensitive_values_match_baseline(baseline, cross, repeat, sensitive_fields):
+    """Require the non-owner to receive the same configured protected values twice."""
+    return bool(sensitive_fields) and all(
+        isinstance(baseline, dict) and isinstance(cross, dict) and isinstance(repeat, dict)
+        and key in baseline and key in cross and key in repeat
+        and baseline[key] == cross[key] == repeat[key]
+        for key in sensitive_fields
+    )
+
 
 def expand_authorization_specs(auth_data):
     """Expand multi-role `other_identities` entries into explicit two-identity test specs."""
@@ -95,6 +104,7 @@ async def execute_authorization_tests(ctx):
             ro=_field_observations(rdata,owner_field,owner_value,sensitive)
             stable=bool(tdata is not None and rdata is not None and
                         all(tdata.get(k)==rdata.get(k) for k in [owner_field,*sensitive]))
+            sensitive_values_match=_sensitive_values_match_baseline(bdata,tdata,rdata,sensitive)
             exchanges_ok=all(x.ok and 200<=x.status<300 for x in (baseline,cross1,cross2))
             record.update({"status":"EXECUTED" if exchanges_ok else "INCOMPLETE",
                 "reproduction_status":"REPRODUCED" if exchanges_ok and stable else "CANDIDATE",
@@ -106,7 +116,8 @@ async def execute_authorization_tests(ctx):
                 "baseline_owner_matches":bo["owner_matches"],"baseline_sensitive_fields_present":bo["sensitive_fields_present"],
                 "cross_owner_matches":co["owner_matches"],"cross_sensitive_fields_present":co["sensitive_fields_present"],
                 "repeat_owner_matches":ro["owner_matches"],"repeat_sensitive_fields_present":ro["sensitive_fields_present"],
-                "repeat_response_stable":stable,"json_responses_valid":all(x["json_object"] for x in (bo,co,ro)),
+                "repeat_response_stable":stable,"sensitive_values_match_baseline":sensitive_values_match,
+                "json_responses_valid":all(x["json_object"] for x in (bo,co,ro)),
                 "sensitive_fields":sensitive,"baseline_response_sha256":hashlib.sha256((baseline.response_body or "").encode()).hexdigest(),
                 "cross_account_response_sha256":hashlib.sha256((cross1.response_body or "").encode()).hexdigest(),
                 "repeat_response_sha256":hashlib.sha256((cross2.response_body or "").encode()).hexdigest(),
@@ -134,6 +145,7 @@ def verify_authorization_tests(ctx):
             and record.get("cross_sensitive_fields_present") is True
             and record.get("repeat_owner_matches") is True
             and record.get("repeat_sensitive_fields_present") is True
+            and record.get("sensitive_values_match_baseline") is True
             and record.get("repeat_response_stable") is True
             and record.get("json_responses_valid") is True)
         record["status"]="VERIFIED" if proof else "CANDIDATE"
