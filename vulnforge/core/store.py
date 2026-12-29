@@ -198,7 +198,7 @@ class Store:
         source=exchange if isinstance(exchange,dict) else {}
         module_name=str(source.get("module",""))
         browser_workflow=module_name=="browser-workflow"
-        force_sensitive_redaction=module_name in {"browser-workflow","sql-injection-validation"}
+        force_sensitive_redaction=module_name in {"browser-workflow","sql-injection-validation","authorization-test-baseline","authorization-test-cross-account","authorization-test-repeat"}
         redact=bool(redact or force_sensitive_redaction)
         safe_source=dict(source)
         if force_sensitive_redaction:
@@ -206,7 +206,8 @@ class Store:
             safe_source["request_body"]=""
             safe_source["response_body"]=""
             if browser_workflow: safe_source["browser_bodies_stored"]=False
-            else: safe_source["sql_probe_bodies_stored"]=False
+            elif module_name=="sql-injection-validation": safe_source["sql_probe_bodies_stored"]=False
+            else: safe_source["authorization_bodies_stored"]=False
         doc=redact_any(safe_source) if redact else safe_source
         header_names=set(SENSITIVE_HEADERS)
         header_names.update(str(name).lower() for name in (sensitive_headers or []))
