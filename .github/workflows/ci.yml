@@ -70,4 +70,4 @@ jobs:
           python -m pip install -e ".[dev,browser]"
           python -m playwright install --with-deps chromium
       - name: Run browser workflow and route discovery tests
-        run: python -m pytest -q -ra vulnforge/tests/test_browser_workflow.py vulnforge/tests/test_browser_discovery.py
+        run: python -m pytest -q -ra vulnforge/tests/test_browser_workflow.py vulnforge/tests/test_browser_discovery.py vulnforge/tests/test_browser_discovery_integration.py

@@ -44,21 +44,26 @@ def test_live_spa_fetch_is_captured_through_governed_requester():
         allowed_hosts=["127.0.0.1"], allowed_ports=[server.server_port],
         profile_name="lab", allow_private=True, confirmed=True,
     )
-    requester = Requester(authorization, get_profile("lab"))
-    try:
-        runner = GovernedBrowserDiscovery(requester, authorization, target, max_requests=12, max_pages=1, settle_ms=500)
+    async def execute():
+        requester = Requester(authorization, get_profile("lab"))
         try:
-            record = asyncio.run(runner.run())
-        except RuntimeError as exc:
-            if "executable" in str(exc).lower() or "chromium" in str(exc).lower():
-                pytest.skip(f"Chromium is unavailable: {type(exc).__name__}")
-            raise
-        assert record["status"] == "OBSERVED"
-        assert any(item["path_template"] == "/api/profile" for item in record["discovered_endpoints"])
-        assert record["finding_promoted"] is False
-        assert all(exchange.module == "browser-workflow" for exchange in requester.exchanges)
-    finally:
-        asyncio.run(requester.close())
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=2)
+            runner = GovernedBrowserDiscovery(requester, authorization, target, max_requests=12, max_pages=1, settle_ms=500)
+            record = await runner.run()
+            exchanges = list(requester.exchanges)
+            return record, exchanges
+        finally:
+            await requester.close()
+
+    try:
+        record, exchanges = asyncio.run(execute())
+    except RuntimeError as exc:
+        if "executable" in str(exc).lower() or "chromium" in str(exc).lower():
+            pytest.skip(f"Chromium is unavailable: {type(exc).__name__}")
+        raise
+    assert record["status"] == "OBSERVED"
+    assert any(item["path_template"] == "/api/profile" for item in record["discovered_endpoints"])
+    assert record["finding_promoted"] is False
+    assert all(exchange.module == "browser-workflow" for exchange in exchanges)
+    server.shutdown()
+    server.server_close()
+    thread.join(timeout=2)
