@@ -21,12 +21,12 @@ class FrameworkRoute:
     def to_dict(self): return asdict(self)
 
 _METHODS = {"get":"GET", "post":"POST", "put":"PUT", "patch":"PATCH", "delete":"DELETE", "head":"HEAD", "options":"OPTIONS"}
-_DJANGO = re.compile(r"\bpath\s*\(\s*(['"])([^'"]+)\1", re.I)
-_LARAVEL = re.compile(r"\bRoute\s*::\s*(get|post|put|patch|delete|any)\s*\(\s*(['"])([^'"]+)\2", re.I)
-_WORDPRESS = re.compile(r"\bregister_rest_route\s*\(\s*(['"])([^'"]+)\1\s*,\s*(['"])([^'"]+)\3", re.I)
-_SPRING = re.compile(r"@(Get|Post|Put|Patch|Delete|Request)Mapping\s*\(\s*(?:value\s*=\s*)?(['"])([^'"]*)\2", re.I)
-_DOTNET = re.compile(r"\[(HttpGet|HttpPost|HttpPut|HttpPatch|HttpDelete)(?:\s*\(\s*(['"])([^'"]*)\2\s*\))?\]", re.I)
-_REACT_PATH = re.compile(r"\bpath\s*:\s*(['"])([^'"]+)\1", re.I)
+_DJANGO = re.compile(r"""\bpath\s*\(\s*(['"])([^'"]+)\1""", re.I)
+_LARAVEL = re.compile(r"""\bRoute\s*::\s*(get|post|put|patch|delete|any)\s*\(\s*(['"])([^'"]+)\2""", re.I)
+_WORDPRESS = re.compile(r"""\bregister_rest_route\s*\(\s*(['"])([^'"]+)\1\s*,\s*(['"])([^'"]+)\3""", re.I)
+_SPRING = re.compile(r"""@(Get|Post|Put|Patch|Delete|Request)Mapping\s*\(\s*(?:value\s*=\s*)?(['"])([^'"]*)\2""", re.I)
+_DOTNET = re.compile(r"""\[(HttpGet|HttpPost|HttpPut|HttpPatch|HttpDelete)(?:\s*\(\s*(['"])([^'"]*)\2\s*\))?\]""", re.I)
+_REACT_PATH = re.compile(r"""\bpath\s*:\s*(['"])([^'"]+)\1""", re.I)
 _NEXT_EXPORT = re.compile(r"export\s+(?:async\s+)?function\s+(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s*\(", re.I)
 
 def _normalise(path: str) -> str:
