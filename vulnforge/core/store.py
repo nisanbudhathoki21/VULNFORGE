@@ -394,7 +394,7 @@ class Store:
             redact_exchanges=not bool(getattr(ctx.config,"store_sensitive_http",False))
             for ex in getattr(ctx.requester, "exchanges", []):
                 module_name=str(getattr(ex,"module",""))
-                force_sensitive_redaction=module_name in {"browser-workflow","sql-injection-validation"}
+                force_sensitive_redaction=module_name in {"browser-workflow","sql-injection-validation","authorization-test-baseline","authorization-test-cross-account","authorization-test-repeat"}
                 browser_workflow=module_name=="browser-workflow"
                 should_redact=redact_exchanges or force_sensitive_redaction
                 exchange_doc=ex.to_dict()
@@ -402,7 +402,8 @@ class Store:
                     exchange_doc["request_body"]=""
                     exchange_doc["response_body"]=""
                     if browser_workflow: exchange_doc["browser_bodies_stored"]=False
-                    else: exchange_doc["sql_probe_bodies_stored"]=False
+                    elif module_name=="sql-injection-validation": exchange_doc["sql_probe_bodies_stored"]=False
+                    else: exchange_doc["authorization_bodies_stored"]=False
                     for field_name in ("request_headers","response_headers"):
                         mapping=exchange_doc.get(field_name,{})
                         if isinstance(mapping,dict):
