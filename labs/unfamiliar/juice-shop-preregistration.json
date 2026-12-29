@@ -1,0 +1,32 @@
+{
+  "registered_at": "2026-12-29T08:08:09Z",
+  "registered_before_first_scan": true,
+  "application": "OWASP Juice Shop",
+  "source": "https://github.com/juice-shop/juice-shop tag v20.5.0 (data/static/challenges.yml)",
+  "environment": "unfamiliar-lab (local, loopback)",
+  "note": "Ground truth is the application's own challenge catalog. It is not a complete list of the application's weaknesses, so false-positive rates against it are lower bounds only. Engine predictions below were written before any scan.",
+  "entries": [
+    {
+      "challenge": "reflectedXssChallenge",
+      "category": "XSS",
+      "catalog_description": "Perform a reflected XSS attack with an iframe payload.",
+      "catalog_hint": "Look for a url parameter where its value appears in the page it is leading to.",
+      "engine_prediction": "not found: the reflection is produced by the client-side Angular app, so the HTML response from the server does not contain the payload",
+      "reason": "the engine checks server-side HTML reflection; a client-side DOM sink is out of its model"
+    },
+    {
+      "challenge": "basketAccessChallenge",
+      "category": "Broken Access Control",
+      "catalog_description": "View another user's shopping basket.",
+      "engine_prediction": "not evaluated: the engine needs an OpenAPI document with the ids and principals; discovery is expected to fail or be incomplete",
+      "reason": "BOLA relies on a machine-readable route table"
+    },
+    {
+      "challenge": "basketManipulateChallenge",
+      "category": "Broken Access Control",
+      "catalog_description": "Put an additional product into another user's shopping basket.",
+      "engine_prediction": "not found: a state-changing JSON request, which the engine does not generate",
+      "reason": "no write-path discovery; state-changing methods are outside the production-safe profile"
+    }
+  ]
+}

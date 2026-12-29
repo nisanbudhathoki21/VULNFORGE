@@ -1,0 +1,6 @@
+# Development and CI dependencies (ranges). Exact pins are generated into dev.txt.
+-r runtime.in
+pytest>=8.0.0
+playwright>=1.48,<2
+ruff==0.17.8
+build>=1.2.0

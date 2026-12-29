@@ -162,7 +162,7 @@ def test_a_corrupt_keyring_is_refused_and_is_not_regenerated(work):
     assert work["keyring"].read_bytes() == before                    # untouched: nothing was regenerated
 
 
-@pytest.mark.skipif(not POSIX, reason="POSIX mode bits")
+@pytest.mark.skipif(not POSIX, reason="POSIX mode bits: Windows uses NTFS ACLs; the keyring ACL is reported NOT_VERIFIED_ON_WINDOWS")
 def test_an_insecure_keyring_file_is_refused(work):
     assert cli("keyring", "init", "--keyring", str(work["keyring"])).returncode == 0
     os.chmod(work["keyring"], 0o644)

@@ -3,8 +3,9 @@
 This module is not a user-facing lab server. New training apps live in ``labs/``.
 """
 from __future__ import annotations
-import html, json
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import html
+import json
+from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, urlsplit
 
 class Handler(BaseHTTPRequestHandler):

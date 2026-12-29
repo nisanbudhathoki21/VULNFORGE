@@ -98,7 +98,7 @@ def _json_rows(db):
 
 
 # ---------------------------------------------------------------- operator interrupt during active probing
-@pytest.mark.skipif(not POSIX, reason="SIGINT delivery is POSIX-specific")
+@pytest.mark.skipif(not POSIX, reason="POSIX SIGINT delivery: the harness sends SIGINT to a child process, which has no Windows equivalent here; Windows interruption is an open item")
 def test_operator_interrupt_during_probing_is_recorded_sealed_and_accounted(work, lab):
     _init_keyring(work)
     log = work["dir"] / "interrupt.log"

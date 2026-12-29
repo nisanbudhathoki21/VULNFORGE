@@ -7,7 +7,7 @@ from urllib.parse import parse_qsl, urlsplit
 import pytest
 
 from vulnforge.core.authorization import AuthorizationContext
-from vulnforge.core.models import Endpoint, HttpExchange, Parameter, ScanContext
+from vulnforge.core.models import Endpoint, Parameter
 from vulnforge.core.profiles import get_profile
 from vulnforge.engine import endpoint_correlation as EC
 from vulnforge.http.client import Requester

@@ -41,3 +41,16 @@ exclude = ["vulnforge.tests*"]
 
 [tool.setuptools.package-data]
 vulnforge = ["dashboard_static/*"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+extend-exclude = ["build", "dist", "*.egg-info"]
+
+[tool.ruff.lint]
+# Correctness-focused rule set. Pyflakes (F) catches unused imports/variables, redefinitions,
+# and undefined names; E9 catches syntax errors; E401/E402 catch import-placement problems.
+# Style rules (E701/E702 multi-statement lines, E731 lambda assignment) are deliberately NOT
+# selected: the codebase uses dense one-line statements throughout, and enforcing them would be
+# a whole-project reformat, not a correctness fix. Bugbear (B) rules are a documented follow-up.
+select = ["E9", "E401", "E402", "F"]

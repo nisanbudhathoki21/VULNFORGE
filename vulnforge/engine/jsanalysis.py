@@ -13,7 +13,7 @@ subset into verified findings (e.g. an actually-exposed .git directory).
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, List, Set, Tuple
+from typing import List, Set, Tuple
 from urllib.parse import urljoin
 
 from ..core.models import Signal

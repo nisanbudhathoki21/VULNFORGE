@@ -94,7 +94,7 @@ def test_import_failure_is_recorded_and_healthy_plugin_still_loads(tmp_path, mon
     monkeypatch.syspath_prepend(str(tmp_path))
     pkg = _write_package(tmp_path, {
         "broken.py": "raise RuntimeError('boom at import')\n",
-        "healthy.py": f"""
+        "healthy.py": """
             from vulnforge.plugins.base import DetectorPlugin, register
             from vulnforge.core.models import Finding
             @register

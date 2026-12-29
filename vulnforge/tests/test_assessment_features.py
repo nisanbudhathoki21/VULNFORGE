@@ -2,7 +2,6 @@ import json
 from pathlib import Path
 from vulnforge.cli import normalize_target
 from vulnforge.core.authorization import AuthorizationContext
-from vulnforge.core.profiles import get_profile
 from vulnforge.core.store import Store
 from vulnforge.engine.orchestrator import ScanConfig, run_scan
 from vulnforge.report.renderers import write_html_report, write_markdown_report, write_pdf_report
@@ -62,16 +61,16 @@ def test_intelligence_and_reports_persist(mock_server, tmp_path):
     assert not store.get_finding(ctx.scan_id)
     paths=[tmp_path/"a.html",tmp_path/"a.md",tmp_path/"a.pdf",tmp_path/"a.json"]
     write_html_report(doc,str(paths[0])); write_markdown_report(doc,str(paths[1])); write_pdf_report(doc,str(paths[2])); write_json_report(result,str(paths[3]))
-    assert paths[0].read_text(encoding="utf-8").startswith("<!doctype html>")
-    assert "## Technology profile" in paths[1].read_text(encoding="utf-8")
-    assert "## Live-service classification" in paths[1].read_text(encoding="utf-8")
-    assert "## Vulnerability test matrix" in paths[1].read_text(encoding="utf-8")
-    assert "Vulnerability test matrix" in paths[0].read_text(encoding="utf-8")
+    assert paths[0].read_text().startswith("<!doctype html>")
+    assert "## Technology profile" in paths[1].read_text()
+    assert "## Live-service classification" in paths[1].read_text()
+    assert "## Vulnerability test matrix" in paths[1].read_text()
+    assert "Vulnerability test matrix" in paths[0].read_text()
     assert paths[2].read_bytes().startswith(b"%PDF-1.4")
     assert b"VULNERABILITY TEST MATRIX" in paths[2].read_bytes()
     assert b"LIVE-SERVICE CLASSIFICATION" in paths[2].read_bytes()
-    report_json=json.loads(paths[3].read_text(encoding="utf-8"))
-    schema=json.loads((Path(__file__).parents[2]/"docs"/"schemas"/"vulnforge-report-v1.schema.json").read_text(encoding="utf-8"))
+    report_json=json.loads(paths[3].read_text())
+    schema=json.loads((Path(__file__).parents[2]/"docs"/"schemas"/"vulnforge-report-v1.schema.json").read_text())
     assert report_json["schema_version"]=="1.0"
     assert set(schema["required"]).issubset(report_json)
     assert report_json["scan"]["scan_id"] == ctx.scan_id

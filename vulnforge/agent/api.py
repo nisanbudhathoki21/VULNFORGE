@@ -32,7 +32,7 @@ class AssessmentCreate(BaseModel):
     safety_mode: str = "safe-active"
     test_profile: str = "full"
     max_rounds: int = Field(default=3, ge=1, le=5)
-    provider: str = "deterministic"
+    provider: str = Field(default="deterministic", min_length=1, max_length=32)
     authorized: bool = False
 
 
@@ -75,7 +75,8 @@ def get_hypotheses(assessment_id: str):
 def get_history(assessment_id: str):
     data = _call(manager().get, assessment_id)
     return {"assessment_id": assessment_id, "rounds": data["rounds"], "decisions": data["decisions"],
-            "approvals": data["approvals"], "reasoning_summary": data["reasoning_summary"]}
+            "approvals": data["approvals"], "specialist_reports": data.get("specialist_reports", []),
+            "reasoning_summary": data["reasoning_summary"]}
 
 
 @router.post("/assessments/{assessment_id}/pause")

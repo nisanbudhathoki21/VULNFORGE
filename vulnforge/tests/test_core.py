@@ -1,5 +1,4 @@
 """Normalization, classification, redaction, rate-budget tests."""
-import asyncio
 import pytest
 
 from vulnforge.engine.normalize import canonicalize, shape

@@ -1,7 +1,6 @@
 """Read-only CORS policy verification using bounded, provenance-linked GET requests."""
 from __future__ import annotations
 import time
-from typing import Any, Dict, List
 
 TEST_ORIGINS = (
     "https://vf-a.invalid",

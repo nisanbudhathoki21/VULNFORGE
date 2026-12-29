@@ -27,7 +27,7 @@ with a controlled experiment. `decision_use` is always "none".
 from __future__ import annotations
 
 import statistics
-from dataclasses import dataclass, asdict, field
+from dataclasses import dataclass, asdict
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 Obs = Tuple[float, str]     # (duration_ms, exchange_id)

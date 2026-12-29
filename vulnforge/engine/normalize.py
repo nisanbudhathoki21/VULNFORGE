@@ -9,7 +9,6 @@ Two jobs:
 from __future__ import annotations
 
 import re
-from typing import Dict
 from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
 
 _TRACKING_PARAMS = re.compile(

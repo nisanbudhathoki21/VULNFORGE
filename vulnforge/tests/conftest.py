@@ -85,7 +85,7 @@ class Handler(BaseHTTPRequestHandler):
             n = path.rsplit("/", 1)[-1]
             self._send(f"<html><title>User {n}</title><body>Profile {n}</body></html>")
         elif path == "/search":
-            self._send(f"<html><body>results for query</body></html>")
+            self._send("<html><body>results for query</body></html>")
         elif path == "/sqli/search":
             value=parse_qs(urlsplit(self.path).query).get("q",[""])[0]
             if value.endswith("'"):

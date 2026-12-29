@@ -9,7 +9,7 @@ detection is free of extra requests. Each observation carries a confidence
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, Iterable, List, Tuple
+from typing import Any, Iterable, Tuple
 from urllib.parse import urlsplit
 
 from ..core.models import HttpExchange, ScanContext

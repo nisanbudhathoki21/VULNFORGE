@@ -7,7 +7,7 @@ import threading
 import pytest
 
 from vulnforge.core.authorization import AuthorizationContext
-from vulnforge.core.models import Parameter, PlannedTest, ScanContext
+from vulnforge.core.models import Parameter, ScanContext
 from vulnforge.core.profiles import get_profile
 from vulnforge.engine import reflection_verification as RV
 from vulnforge.http.client import Requester

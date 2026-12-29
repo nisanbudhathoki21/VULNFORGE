@@ -3,14 +3,16 @@ from pathlib import Path
 import shutil
 import subprocess
 
-import pytest
+
+from vulnforge.tests._optional import unavailable
 
 NODE = shutil.which("node")
 ROOT = Path(__file__).resolve().parents[2]
 
 
-@pytest.mark.skipif(NODE is None, reason="Node.js is required for dashboard helper tests")
 def test_inspector_views_render_observed_exchange_fields_as_text():
+    if NODE is None:
+        unavailable("Node.js is required for dashboard helper tests")
     module = ROOT / "vulnforge" / "dashboard_static" / "traffic_inspector.js"
     script = r"""
 const assert = require('node:assert/strict');

@@ -48,13 +48,18 @@ auth.local.*
 *.sqlite
 *.sqlite3
 .preview-*.db
-!vulnforge.db
+# The root vulnforge.db is local QA/demo data and is not tracked. Regenerate demo data with scripts/make_demo_db.py.
+# Only the empty schema template is tracked.
 !data/vulnforge.db
+# Generated demo databases and their summaries (scripts/make_demo_db.py default output)
+demo/
 
 # Generated Security Assessment Reports
 *.pdf
 *.md
 !README.md
+!SECURITY.md
+!CONTRIBUTING.md
 !docs/ARCHITECTURE_MAP.md
 !docs/*.md
 !docs/**/*.md

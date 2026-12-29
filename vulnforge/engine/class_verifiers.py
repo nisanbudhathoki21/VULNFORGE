@@ -10,8 +10,6 @@ Every class in VULNERABILITY_CLASSES is backed by either:
 from __future__ import annotations
 
 import re
-import time
-import uuid
 from typing import Any, Dict, List, Tuple
 from urllib.parse import parse_qsl, urlsplit
 

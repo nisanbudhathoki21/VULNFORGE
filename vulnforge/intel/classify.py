@@ -8,7 +8,7 @@ VULNFORGE detector class. Every other entry is UNREVIEWED_DEFAULT = MANUAL_REVIE
 meaning "no evidence that VULNFORGE can automate this"; it is not a detection claim.
 """
 import re
-from typing import Dict, Optional, Tuple
+from typing import Dict, Tuple
 
 DOMAINS = (
     "Web application security", "API security", "Authentication and authorization", "Injection",

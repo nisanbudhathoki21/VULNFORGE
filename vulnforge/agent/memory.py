@@ -21,6 +21,9 @@ CREATE TABLE IF NOT EXISTS decisions(assessment_id TEXT, round_no INTEGER, class
     reason TEXT, hypothesis_ids TEXT, targets TEXT);
 CREATE TABLE IF NOT EXISTS approvals(assessment_id TEXT, class_id TEXT, status TEXT, decided_by TEXT,
     decided_at REAL, PRIMARY KEY(assessment_id, class_id));
+CREATE TABLE IF NOT EXISTS specialist_reports(assessment_id TEXT, round_no INTEGER, specialist_id TEXT,
+    status TEXT, inspected_items INTEGER, report_json TEXT, created_at REAL,
+    PRIMARY KEY(assessment_id, round_no, specialist_id));
 """
 
 
@@ -74,6 +77,18 @@ class AssessmentMemory:
              h["prior"], h["status"], h.get("scanner_status", ""), round_no))
         self._con.commit()
 
+    def record_specialist_reports(self, assessment_id: str, round_no: int, reports: List[Dict[str, Any]]) -> None:
+        """Persist bounded, redacted specialist output as investigation history."""
+        from ..core.redaction import redact_any
+        for report in reports:
+            safe_report = redact_any(report)
+            self._con.execute(
+                "INSERT OR REPLACE INTO specialist_reports VALUES(?,?,?,?,?,?,?)",
+                (assessment_id, round_no, str(safe_report.get("specialist_id", "unknown")),
+                 str(safe_report.get("status", "UNKNOWN")), int(safe_report.get("inspected_items", 0)),
+                 json.dumps(safe_report, sort_keys=True), time.time()))
+        self._con.commit()
+
     def record_decisions(self, assessment_id: str, round_no: int, items: List[Dict[str, Any]]) -> None:
         for it in items:
             self._con.execute("INSERT INTO decisions VALUES(?,?,?,?,?,?,?)",
@@ -122,7 +137,11 @@ class AssessmentMemory:
     def history(self, assessment_id: str) -> Dict[str, Any]:
         def rows(sql):
             return [dict(r) for r in self._con.execute(sql, (assessment_id,)).fetchall()]
+        specialist_rows = rows("SELECT * FROM specialist_reports WHERE assessment_id=? ORDER BY round_no, specialist_id")
+        for item in specialist_rows:
+            item["report"] = json.loads(item.pop("report_json") or "{}")
         return {"rounds": rows("SELECT * FROM rounds WHERE assessment_id=? ORDER BY round_no"),
                 "decisions": rows("SELECT * FROM decisions WHERE assessment_id=? ORDER BY round_no, class_id"),
                 "hypotheses": rows("SELECT * FROM hypotheses WHERE assessment_id=? ORDER BY class_id, hypothesis_id"),
-                "approvals": rows("SELECT * FROM approvals WHERE assessment_id=? ORDER BY class_id")}
+                "approvals": rows("SELECT * FROM approvals WHERE assessment_id=? ORDER BY class_id"),
+                "specialist_reports": specialist_rows}

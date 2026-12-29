@@ -9,7 +9,7 @@ import re
 import socket
 import time
 from collections import defaultdict
-from typing import Any, Dict, List
+from typing import Any, Dict
 from urllib.parse import urlsplit
 
 SECURITY_HEADERS = {
@@ -74,7 +74,6 @@ def collect_intelligence(ctx) -> Dict[str, Any]:
     cookies = {}
     header_observations = defaultdict(lambda: {"observed": 0, "missing": 0, "examples": []})
     auth_signals, mfa_signals, api_signals = set(), set(), set()
-    all_body = "\n".join((x.response_body or "")[:300000] for x in ctx.pages)
     for ex in ctx.pages:
         p = urlsplit(ex.url)
         key = f"{p.scheme}://{p.netloc}"

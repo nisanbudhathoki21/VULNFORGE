@@ -9,7 +9,6 @@ Live requests go through the real Requester against loopback fixtures. Nothing h
 import asyncio
 import json
 import random
-from types import SimpleNamespace
 
 import pytest
 

@@ -4,10 +4,9 @@ from __future__ import annotations
 import shutil
 import sys
 import time
-import textwrap
 from collections import deque
 from datetime import datetime
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, List, Optional
 from urllib.parse import urlsplit
 
 BANNER_ART = r"""██╗   ██╗██╗   ██╗██╗     ███╗   ██╗███████╗ ██████╗ ██████╗  ██████╗ ███████╗
@@ -424,7 +423,6 @@ def build_stored_scan_pages(bundle: Dict[str, Any]):
     intel=report.get("intelligence",{}) or {}; dns=intel.get("dns",{}) or {}
     target=intel.get("target",{}) or {}
     nodes=_stored_rows(report.get("asset_nodes",[]),"")
-    edges=_stored_rows(report.get("asset_edges",[]),"")
     services=_stored_rows(intel.get("services",[]),"")
     technologies=_stored_rows(report.get("technologies",[]),"")
     endpoints=_stored_rows(report.get("endpoints",[]),"")
@@ -472,8 +470,6 @@ def build_stored_scan_pages(bundle: Dict[str, Any]):
     waf=[str(item.get("name")) for item in technologies if str(item.get("category","")).lower()=="waf"]
     cdn=[str(item.get("name")) for item in technologies if str(item.get("category","")).lower()=="cdn"]
     servers=[str(item.get("name")) for item in technologies if str(item.get("category","")).lower()=="server"]
-    front=[str(item.get("name")) for item in technologies if str(item.get("category","")).lower() in {"frontend","js-framework","build-tool"}]
-    backend=[str(item.get("name")) for item in technologies if str(item.get("category","")).lower() in {"framework","language","runtime"}]
     auth=intel.get("authentication",{}) or {}; mfa=intel.get("mfa",{}) or {}; tls=intel.get("tls",{}) or {}
     pathmap=(scan_doc.get("report_paths",{}) or {})
     if not pathmap: pathmap=report.get("report_manifest",{}) or {}
@@ -569,7 +565,6 @@ def run_stored_scan_dashboard(scan_id: str, store) -> bool:
         print("Interactive dashboard needs Python curses; use `vulnforge <SCAN-ID> --database` instead.",file=sys.stderr)
         return False
     try:
-        import json
         pages,selectable,records=build_stored_scan_pages(bundle)
         names=list(pages); state={"page":0,"offset":0,"selection":0,"query":"","history_side":"request"}
         def current_items(name):

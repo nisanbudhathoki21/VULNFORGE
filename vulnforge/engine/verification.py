@@ -5,7 +5,10 @@ checks the declared security property and is the only code that promotes a
 result into a confirmed finding. All requests use the shared request gate.
 """
 from __future__ import annotations
-import hashlib, json, time, uuid
+import hashlib
+import json
+import time
+import uuid
 from urllib.parse import urljoin, urlsplit
 from ..core.models import EvidenceItem, Finding, STATUS_VERIFIED
 
@@ -60,7 +63,6 @@ async def execute_authorization_tests(ctx):
         ctx.emit("stage","Authorization tests blocked: selected profile is observation-only")
         return
     specs=getattr(ctx,"_authorization_test_specs",[])
-    by_test={p.test_id:p for p in ctx.test_plan}
     for index,spec in enumerate(specs):
         if ctx.stopped: break
         planned=next((p for p in ctx.test_plan if p.status=="PLANNED" and p.test_id not in {t["test_id"] for t in ctx.tests}),None)

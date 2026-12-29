@@ -6,6 +6,7 @@ Skipped only when Playwright or a Chromium build is unavailable; the skip reason
 """
 import json
 import os
+import tempfile
 import socket
 import subprocess
 import sys
@@ -16,9 +17,10 @@ from pathlib import Path
 import pytest
 
 from labs.research_fixture import create_research_server
+from vulnforge.tests._optional import optional_module, unavailable
 
 REPO = Path(__file__).resolve().parents[2]
-SHOTS = Path(os.environ.get("VULNFORGE_UI_SHOTS", "/tmp/vulnforge-ui-shots"))
+SHOTS = Path(os.environ.get("VULNFORGE_UI_SHOTS", str(Path(tempfile.gettempdir()) / "vulnforge-ui-shots")))
 # Session values the scanner sends. They must never appear in the rendered page, the page HTML, or any API response.
 DASH_SECRET = "DASH-BEARER-5e1f0c-do-not-render"
 DASH_SESSION = "DASH-SESSION-a7d3-do-not-render"
@@ -44,16 +46,16 @@ def _wait_http(url, timeout=60):
 
 @pytest.fixture(scope="module")
 def browser_page():
-    sync_api = pytest.importorskip("playwright.sync_api")
+    sync_api = optional_module("playwright.sync_api", "install with: pip install -e '.[dev]'")
     try:
         pw = sync_api.sync_playwright().start()
     except Exception as exc:  # pragma: no cover - environment dependent
-        pytest.skip(f"Playwright cannot start: {exc}")
+        unavailable(f"Playwright cannot start: {exc}")
     try:
         browser = pw.chromium.launch(args=["--no-sandbox"])
     except Exception as exc:
         pw.stop()
-        pytest.skip(f"Chromium is not installed (run `playwright install chromium`): {exc}")
+        unavailable(f"Chromium is not installed (run `playwright install chromium`): {exc}")
     page = browser.new_page(viewport={"width": 1400, "height": 1000})
     yield page
     browser.close()
@@ -203,3 +205,4 @@ def test_session_secrets_never_appear_in_rendered_text_html_or_api_responses(bro
             for secret in (DASH_SECRET, DASH_SESSION):
                 assert secret not in raw, f"secret present in API response for {kind}"
     assert checked >= len(kinds)
+

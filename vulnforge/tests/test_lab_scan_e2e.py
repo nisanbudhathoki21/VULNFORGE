@@ -89,7 +89,7 @@ def _scan_high(patched, tmp_path):
         assert sqli_coverage["status"] == "OBSERVATION_ONLY"
     assert report["report_manifest"]
 
-    json_doc = build_report_dict(result)
+    build_report_dict(result)  # result unused; call kept to exercise the report builder
     json_path = tmp_path / ("high-patched.json" if patched else "high-vulnerable.json")
     html_path = tmp_path / ("high-patched.html" if patched else "high-vulnerable.html")
     write_json_report(result, str(json_path))

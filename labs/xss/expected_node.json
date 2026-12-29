@@ -1,0 +1,13 @@
+{
+  "lab": "labs/xss/node_app.js",
+  "notes": "Ground truth for the Node implementation. 'root' is the sink function that owns the unsafe output.",
+  "entries": [
+    {"method": "GET", "endpoint": "/api/v1/search", "parameter": "q", "expected": "Confirmed", "root": "renderPage", "context": "html_text"},
+    {"method": "GET", "endpoint": "/api/v1/news/{slug}", "parameter": "slug", "expected": "Confirmed", "root": "renderPage", "context": "html_text"},
+    {"method": "GET", "endpoint": "/api/v1/csp", "parameter": "q", "expected": "Mitigated", "root": "renderPage", "context": "html_text"},
+    {"method": "GET", "endpoint": "/api/v1/greet", "parameter": "name", "expected": "Confirmed", "root": "<inline GET /api/v1/greet>", "context": "attr_dq"},
+    {"method": "GET", "endpoint": "/api/v1/js", "parameter": "cb", "expected": "Confirmed", "root": "<inline GET /api/v1/js>", "context": "script_dq"},
+    {"method": "GET", "endpoint": "/api/v1/ua", "parameter": "X-Display-Name", "expected": "Confirmed", "root": "<inline GET /api/v1/ua>", "context": "html_text"},
+    {"method": "GET", "endpoint": "/api/v1/safe", "parameter": "q", "expected": "Rejected", "root": null, "context": null}
+  ]
+}

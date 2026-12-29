@@ -61,7 +61,7 @@ async def _dashboard_guard(request, call_next):
 V2_SCAN_RUNS: Dict[str,Dict[str,Any]]={}
 STATIC_DIR=str(Path(__file__).with_name("dashboard_static"))
 app.mount("/static",StaticFiles(directory=STATIC_DIR),name="static")
-from vulnforge.agent.api import router as _agent_router  # Batch 9: assessment agent routes
+from vulnforge.agent.api import router as _agent_router  # noqa: E402  (Batch 9: must follow app creation; router is mounted below)
 app.include_router(_agent_router)
 
 class RepeaterRequest(BaseModel):

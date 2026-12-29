@@ -17,7 +17,6 @@ hostile target is not possible through this path.
 """
 from __future__ import annotations
 
-import asyncio
 import time
 from typing import Any, Dict, List, Optional
 from urllib.parse import urljoin, urlsplit
@@ -26,7 +25,6 @@ import httpx
 
 from ..core.models import HttpExchange
 from ..core.ratelimit import RateLimiter, RequestBudget
-from ..core.redaction import redact_headers
 
 USER_AGENT = "VulnForge/0.4 (+authorized-security-assessment)"
 
