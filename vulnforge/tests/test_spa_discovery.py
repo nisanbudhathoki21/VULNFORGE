@@ -36,3 +36,16 @@ def test_har_never_enables_mutation_methods_even_if_requested():
     result = discover_har(har, base_url=BASE, methods=("GET", "DELETE"))
     assert not result.candidates
     assert "DELETE" in result.rejected[0]
+
+def test_axios_mutations_are_reported_not_added_as_routes():
+    source = "axios.post('/api/users', payload); axios.get('/api/users');"
+    result = discover_javascript({"bundle.js": source}, base_url=BASE)
+    assert ("GET", "/api/users") in {(r.method, r.path) for r in result.candidates}
+    assert not any(r.method == "POST" for r in result.candidates)
+    assert any("state-changing axios method POST" in x for x in result.unsupported)
+
+def test_same_origin_normalizes_default_ports_and_rejects_url_credentials():
+    source = "fetch('https://app.example.test:443/api/me'); fetch('https://user:pass@app.example.test/api/secret');"
+    result = discover_javascript({"bundle.js": source}, base_url=BASE)
+    assert any(r.path == "/api/me" for r in result.candidates)
+    assert not any("secret" in r.path for r in result.candidates)

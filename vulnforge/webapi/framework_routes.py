@@ -1,4 +1,9 @@
-"""Conservative framework route hints from source files (static, non-executing)."""
+"""Conservative, non-executing framework route inventory hints.
+
+This is deliberately not a complete framework parser. It reports literal route
+metadata and unresolved constructs rather than evaluating application code.
+No network requests or vulnerability verdicts are produced.
+"""
 from __future__ import annotations
 import re
 from dataclasses import dataclass, asdict
@@ -15,16 +20,25 @@ class FrameworkRoute:
     confidence: str = "low"
     def to_dict(self): return asdict(self)
 
-_PATTERNS = [
-    ("django", re.compile(r"\bpath\s*\(\s*(['\"])([^'\"]+)\1", re.I), "ROUTE"),
-    ("laravel", re.compile(r"\bRoute\s*::\s*(get|post|put|patch|delete|any)\s*\(\s*(['\"])([^'\"]+)\2", re.I), "METHOD"),
-    ("wordpress", re.compile(r"\bregister_rest_route\s*\(\s*(['\"])([^'\"]+)\1\s*,\s*(['\"])([^'\"]+)\3", re.I), "WP"),
-    ("spring", re.compile(r"@(Get|Post|Put|Patch|Delete|Request)Mapping\s*\(\s*(?:value\s*=\s*)?(['\"])([^'\"]*)\2", re.I), "METHOD"),
-    ("dotnet", re.compile(r"\[(HttpGet|HttpPost|HttpPut|HttpPatch|HttpDelete)(?:\s*\(\s*(['\"])([^'\"]*)\2\s*\))?\]", re.I), "METHOD"),
-]
+_METHODS = {"get":"GET", "post":"POST", "put":"PUT", "patch":"PATCH", "delete":"DELETE", "head":"HEAD", "options":"OPTIONS"}
+_DJANGO = re.compile(r"\bpath\s*\(\s*(['"])([^'"]+)\1", re.I)
+_LARAVEL = re.compile(r"\bRoute\s*::\s*(get|post|put|patch|delete|any)\s*\(\s*(['"])([^'"]+)\2", re.I)
+_WORDPRESS = re.compile(r"\bregister_rest_route\s*\(\s*(['"])([^'"]+)\1\s*,\s*(['"])([^'"]+)\3", re.I)
+_SPRING = re.compile(r"@(Get|Post|Put|Patch|Delete|Request)Mapping\s*\(\s*(?:value\s*=\s*)?(['"])([^'"]*)\2", re.I)
+_DOTNET = re.compile(r"\[(HttpGet|HttpPost|HttpPut|HttpPatch|HttpDelete)(?:\s*\(\s*(['"])([^'"]*)\2\s*\))?\]", re.I)
+_REACT_PATH = re.compile(r"\bpath\s*:\s*(['"])([^'"]+)\1", re.I)
+_NEXT_EXPORT = re.compile(r"export\s+(?:async\s+)?function\s+(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s*\(", re.I)
+
+def _normalise(path: str) -> str:
+    path = re.sub(r"<(?:(?:int|slug|uuid|str):)?([\w]+)>", r"{\1}", path)
+    path = re.sub(r"\[\.\.\.([A-Za-z_]\w*)\]", r"{\1}", path)
+    path = re.sub(r"\[([A-Za-z_]\w*)\]", r"{\1}", path)
+    path = re.sub(r":([A-Za-z_]\w*)", r"{\1}", path)
+    return path if path.startswith("/") else "/" + path
 
 def analyse_framework_routes(paths: Iterable[str | Path]) -> tuple[list[FrameworkRoute], list[str]]:
-    routes, unsupported = [], []
+    routes: list[FrameworkRoute] = []
+    unsupported: list[str] = []
     for item in paths:
         path = Path(item)
         try: text = path.read_text(encoding="utf-8", errors="replace")
@@ -32,20 +46,50 @@ def analyse_framework_routes(paths: Iterable[str | Path]) -> tuple[list[Framewor
             unsupported.append(f"{path}: {type(exc).__name__}")
             continue
         suffix = path.suffix.lower()
-        framework = {".py": "django", ".php": "laravel", ".java": "spring", ".cs": "dotnet"}.get(suffix)
-        if framework is None: continue
-        for kind, pattern, mode in _PATTERNS:
-            if kind != framework: continue
-            for m in pattern.finditer(text):
-                if mode == "METHOD":
-                    method = m.group(1).upper().replace("MAPPING", "")
-                    raw = m.group(3) if len(m.groups()) >= 3 and m.group(3) is not None else (m.group(2) if len(m.groups()) >= 2 else "")
-                elif mode == "WP":
-                    method, raw = "ROUTE", m.group(2) + m.group(4)
+        line = lambda pos: text.count("\n", 0, pos) + 1
+        if suffix == ".py":
+            for m in _DJANGO.finditer(text):
+                routes.append(FrameworkRoute("django", "ROUTE", _normalise(m.group(2)), str(path), line(m.start())))
+            if "include(" in text or "url_prefix" in text:
+                unsupported.append(f"{path}: Django include/prefix resolution is not implemented")
+        if suffix == ".php":
+            for m in _LARAVEL.finditer(text):
+                method = _METHODS.get(m.group(1).lower(), "ANY")
+                routes.append(FrameworkRoute("laravel", method, _normalise(m.group(3)), str(path), line(m.start())))
+            for m in _WORDPRESS.finditer(text):
+                raw = m.group(2).rstrip("/") + "/" + m.group(4).lstrip("/")
+                routes.append(FrameworkRoute("wordpress", "ROUTE", _normalise(raw), str(path), line(m.start())))
+            if "add_rewrite_rule" in text or ("rest_api_init" in text and not _WORDPRESS.search(text)):
+                unsupported.append(f"{path}: WordPress dynamic route registration needs runtime/plugin context")
+        if suffix == ".java":
+            for m in _SPRING.finditer(text):
+                method = _METHODS.get(m.group(1).lower(), "ROUTE")
+                routes.append(FrameworkRoute("spring", method, _normalise(m.group(3)), str(path), line(m.start())))
+            if "@RequestMapping" in text and not _SPRING.search(text):
+                unsupported.append(f"{path}: Spring composed or non-literal mapping needs semantic resolution")
+        if suffix == ".cs":
+            for m in _DOTNET.finditer(text):
+                method = _METHODS.get(m.group(1)[4:].lower(), "ROUTE")
+                routes.append(FrameworkRoute("dotnet", method, _normalise(m.group(3) or "/"), str(path), line(m.start())))
+            if "[Route(" in text:
+                unsupported.append(f"{path}: ASP.NET controller-level route prefixes are not combined with action routes")
+        if suffix in {".js", ".jsx", ".ts", ".tsx"}:
+            if path.name in {"route.js", "route.jsx", "route.ts", "route.tsx"} and "api" in path.parts:
+                parts=list(path.parts); api_index=max(i for i,p in enumerate(parts) if p == "api")
+                route_path="/" + "/".join(parts[api_index:-1])
+                methods=[m.group(1).upper() for m in _NEXT_EXPORT.finditer(text)]
+                if methods:
+                    for method in sorted(set(methods)):
+                        routes.append(FrameworkRoute("nextjs-app-router", method, _normalise(route_path), str(path), 1))
                 else:
-                    method, raw = "ROUTE", m.group(2)
-                raw = raw or "/"
-                raw = re.sub(r"<(?:(?:int|slug|uuid|str):)?([\w]+)>", r"{\1}", raw)
-                raw = re.sub(r":([A-Za-z_]\w*)", r"{\1}", raw)
-                routes.append(FrameworkRoute(framework, method, raw, str(path), text.count("\n", 0, m.start()) + 1))
-    return routes, unsupported
+                    unsupported.append(f"{path}: Next.js route file has no literal exported HTTP method")
+            elif "pages" in path.parts and "api" in path.parts:
+                parts=list(path.parts); api_index=max(i for i,p in enumerate(parts) if p == "api")
+                route_path="/" + "/".join(parts[api_index:-1])
+                routes.append(FrameworkRoute("nextjs-pages-api", "HANDLER", _normalise(route_path), str(path), 1))
+            for m in _REACT_PATH.finditer(text):
+                raw=m.group(2)
+                if raw.startswith("/") and (":" in raw or raw.startswith(("/api", "/admin", "/account", "/users"))):
+                    routes.append(FrameworkRoute("react-router", "ROUTE", _normalise(raw), str(path), line(m.start())))
+    unique = {(r.framework, r.method, r.path, r.file, r.line): r for r in routes}
+    return sorted(unique.values(), key=lambda r: (r.framework, r.path, r.method, r.file, r.line)), sorted(set(unsupported))

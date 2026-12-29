@@ -54,9 +54,10 @@ class DiscoveryResult:
 
 def _origin(url: str) -> tuple[str, str, int | None]:
     p = urlsplit(url)
-    if p.scheme not in {"http", "https"} or not p.hostname:
+    if p.scheme.lower() not in {"http", "https"} or not p.hostname or p.username or p.password:
         raise ValueError("base_url must be an absolute HTTP(S) URL")
-    return p.scheme.lower(), p.hostname.lower(), p.port
+    scheme = p.scheme.lower()
+    return scheme, p.hostname.lower().rstrip("."), p.port or (443 if scheme == "https" else 80)
 
 
 def _same_origin(url: str, base_url: str) -> bool:
@@ -118,6 +119,16 @@ def discover_javascript(sources: Mapping[str, str] | Iterable[tuple[str, str]], 
                     method, raw = match.group(1).upper(), match.group(3)
                 else:
                     method, raw = "GET", match.group(2)
+                tail = text[match.end():match.end() + 200]
+                if kind == "fetch" and re.match(r"\s*\+", tail):
+                    unsupported.append(f"{label}:{text.count(chr(10), 0, match.start()) + 1}: dynamic fetch URL expression")
+                    continue
+                if kind == "fetch" and re.match(r"\s*,\s*\{[^}]*\bmethod\s*:", tail, re.I):
+                    unsupported.append(f"{label}:{text.count(chr(10), 0, match.start()) + 1}: fetch options require semantic method analysis")
+                    continue
+                if kind == "axios" and method not in _ALLOWED_METHODS:
+                    unsupported.append(f"{label}:{text.count(chr(10), 0, match.start()) + 1}: state-changing axios method {method} excluded")
+                    continue
                 if "${" in raw or "{" in raw and "}" not in raw:
                     unsupported.append(f"{label}:{text.count(chr(10), 0, match.start()) + 1}: dynamic {kind} URL")
                     continue
