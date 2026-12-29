@@ -28,7 +28,7 @@ _CALL_PATTERNS = (
 )
 _ROUTE_PATTERNS = (
     ("react-router", re.compile(r"\bpath\s*:\s*(['\"`])([^'\"`]+)\1")),
-    ("router-path", re.compile(r"\b(?:app|router|server|api|bp|blueprint|routes)\s*\.\s*(?:get|post|put|patch|delete|route)\s*\(\s*(['"\x60])([^'"\x60]+)\1", re.I)),
+    ("router-path", re.compile(r"""\b(?:app|router|server|api|bp|blueprint|routes)\s*\.\s*(?:get|post|put|patch|delete|route)\s*\(\s*(['"\x60])([^'"\x60]+)\1""", re.I)),
 )
 
 
