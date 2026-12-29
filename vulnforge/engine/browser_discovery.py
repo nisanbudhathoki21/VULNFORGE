@@ -19,7 +19,7 @@ HOP_HEADERS={"host","content-length","connection","proxy-connection","proxy-auth
 STRIP_RESPONSE_HEADERS={"content-length","content-encoding","transfer-encoding","connection","keep-alive"}
 BINARY_TYPES=("image/","font/","audio/","video/")
 BINARY_EXACT={"application/octet-stream","application/pdf","application/zip","application/gzip"}
-_ID_SEGMENT=re.compile(r"^(?:\\d{2,}|[0-9a-f]{8}-[0-9a-f-]{27,})$",re.I)
+_ID_SEGMENT=re.compile(r"^(?:\d{2,}|[0-9a-f]{8}-[0-9a-f-]{27,})$",re.I)
 
 def _origin(url: str):
     p=urlsplit(url)
