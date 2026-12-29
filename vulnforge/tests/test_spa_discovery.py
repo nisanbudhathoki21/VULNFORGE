@@ -51,3 +51,10 @@ def test_same_origin_normalizes_default_ports_and_rejects_url_credentials():
     result = discover_javascript({"bundle.js": source}, base_url=BASE)
     assert any(r.path == "/api/me" for r in result.candidates)
     assert not any("secret" in r.path for r in result.candidates)
+
+def test_axios_config_methods_are_not_assumed_safe():
+    source = "axios({url: '/api/admin', method: 'POST'}); axios({url: '/api/profile'});"
+    result = discover_javascript({"bundle.js": source}, base_url=BASE)
+    assert ("GET", "/api/profile") in {(r.method, r.path) for r in result.candidates}
+    assert not any(r.path == "/api/admin" for r in result.candidates)
+    assert any("state-changing axios config method POST" in x for x in result.unsupported)
