@@ -22,3 +22,21 @@ def test_django_laravel_spring_dotnet_wordpress_next_and_react_hints(tmp_path):
     assert ("nextjs-app-router","GET","/api/users/{id}") in got
     assert ("nextjs-app-router","POST","/api/users/{id}") in got
     assert ("react-router","ROUTE","/users/{userId}") in got
+
+def test_source_file_collection_is_bounded_and_skips_vendor_trees(tmp_path):
+    from vulnforge.webapi.framework_routes import collect_source_files
+    (tmp_path / "src").mkdir()
+    (tmp_path / "node_modules" / "pkg").mkdir(parents=True)
+    (tmp_path / "src" / "view.tsx").write_text("const x = 1")
+    (tmp_path / "node_modules" / "pkg" / "bad.ts").write_text("const bad = 1")
+    files, notes = collect_source_files(tmp_path, max_files=10)
+    assert [p.name for p in files] == ["view.tsx"]
+    assert not notes
+
+def test_source_file_collection_rejects_non_directory_root(tmp_path):
+    import pytest
+    from vulnforge.webapi.framework_routes import collect_source_files
+    file = tmp_path / "source.py"
+    file.write_text("x = 1")
+    with pytest.raises(ValueError, match="directory"):
+        collect_source_files(file)

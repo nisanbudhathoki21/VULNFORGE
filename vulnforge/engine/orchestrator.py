@@ -423,6 +423,49 @@ class BrowserDiscoveryStage(Stage):
         return ctx
 
 
+class SourceFrameworkStage(Stage):
+    name, title = "source-framework", "Local source framework intelligence"
+
+    async def run(self, ctx: ScanContext) -> ScanContext:
+        cfg = ctx.config.auth_data.get("source_analysis", {})
+        if not isinstance(cfg, dict) or cfg.get("enabled") is not True:
+            return ctx
+        root = str(cfg.get("root", "") or "")
+        if not root:
+            ctx.emit("stage", "Source analysis skipped: explicit source root was not configured")
+            return ctx
+        try:
+            from pathlib import Path
+            from ..webapi.framework_routes import analyse_framework_routes, collect_source_files
+            files, notes = collect_source_files(
+                root, max_files=cfg.get("max_files", 1000),
+                max_file_bytes=cfg.get("max_file_bytes", 1000000),
+                max_total_bytes=cfg.get("max_total_bytes", 50000000))
+            routes, unsupported = analyse_framework_routes(files)
+            root_path = Path(root).expanduser().resolve(strict=True)
+            hints = []
+            for route in routes:
+                try:
+                    relative = Path(route.file).resolve(strict=True).relative_to(root_path).as_posix()
+                except (OSError, ValueError):
+                    continue
+                hints.append({"framework": route.framework, "method": route.method,
+                              "path": route.path, "file": relative, "line": route.line,
+                              "confidence": route.confidence,
+                              "classification": "STATIC_SOURCE_ROUTE_HINT_NOT_LIVE_ENDPOINT"})
+            ctx.source_route_hints = hints
+            record = {"status": "OBSERVED", "files_analyzed": len(files), "route_hints": hints,
+                      "limitations": sorted(set(notes + unsupported)), "source_contents_persisted": False}
+            ctx.intelligence.setdefault("source_analysis", record)
+            ctx.emit("stage", f"Source analysis: {len(files)} source file(s), {len(hints)} static route hint(s); no source contents persisted")
+        except (OSError, ValueError, PermissionError, TypeError) as exc:
+            record = {"status": "NOT_RUN", "reason_type": type(exc).__name__,
+                      "route_hints": [], "source_contents_persisted": False}
+            ctx.intelligence.setdefault("source_analysis", record)
+            ctx.emit("stage", f"Source analysis not run: {type(exc).__name__}")
+        return ctx
+
+
 class InventoryStage(Stage):
     name, title = "inventory", "Endpoint & parameter inventory"
 
@@ -442,6 +485,21 @@ class InventoryStage(Stage):
                     if canonicalize(raw_url)==endpoint.url:
                         source_refs.extend(refs)
                 endpoint.evidence_ids=sorted(set(endpoint.evidence_ids+source_refs))
+        # Static source route hints enter inventory as candidates, never as live observations.
+        from urllib.parse import urljoin
+        for item in getattr(ctx, "source_route_hints", []):
+            try:
+                route_path = str(item["path"])
+                method = str(item.get("method", "GET")).upper()
+                if not route_path.startswith("/") or route_path.startswith("//") or "://" in route_path:
+                    continue
+                url = urljoin(ctx.config.target.rstrip("/") + "/", route_path.lstrip("/"))
+                allowed, reason = ctx.authorization.check(url, purpose="source-route-inventory", method="GET")
+                if not allowed:
+                    continue
+                builder.add(make_endpoint(url, method, "source-analysis"))
+            except (KeyError, TypeError, ValueError):
+                continue
         # Runtime browser observations are inventory evidence, not vulnerability findings.
         for item in getattr(ctx, "browser_discovered_endpoints", []):
             try:
@@ -1290,7 +1348,7 @@ class PassiveChecksStage(Stage):
 # ---------------------------------------------------------------------------
 STAGES: List[Stage] = [
     AuthGateStage(), HttpConfigureStage(), TargetServiceStage(), PassiveReconStage(),
-    CrawlStage(), JsAnalysisStage(), FrontendIntelligenceStage(), BrowserDiscoveryStage(), InventoryStage(), ApiModelStage(),
+    CrawlStage(), JsAnalysisStage(), FrontendIntelligenceStage(), BrowserDiscoveryStage(), SourceFrameworkStage(), InventoryStage(), ApiModelStage(),
     TechDetectStage(), PassiveChecksStage(), IntelligenceStage(), ApplicationModelStage(),
     SecurityModelStage(), HypothesisStage(), TestPlanningStage(), ControlledTestingStage(),
     VerificationStage(), CorrelationStage(), EvidenceValidationStage(), FindingFinalizationStage(),

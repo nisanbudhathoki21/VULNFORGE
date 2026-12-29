@@ -93,3 +93,46 @@ def analyse_framework_routes(paths: Iterable[str | Path]) -> tuple[list[Framewor
                     routes.append(FrameworkRoute("react-router", "ROUTE", _normalise(raw), str(path), line(m.start())))
     unique = {(r.framework, r.method, r.path, r.file, r.line): r for r in routes}
     return sorted(unique.values(), key=lambda r: (r.framework, r.path, r.method, r.file, r.line)), sorted(set(unsupported))
+
+
+_SKIP_DIRS = {".git", ".venv", "venv", "node_modules", "vendor", "dist", "build", ".next", "coverage", "__pycache__", ".tox"}
+_SOURCE_SUFFIXES = {".py", ".php", ".java", ".cs", ".js", ".jsx", ".ts", ".tsx"}
+
+def collect_source_files(root: str | Path, *, max_files: int = 1000, max_file_bytes: int = 1_000_000,
+                         max_total_bytes: int = 50_000_000) -> tuple[list[Path], list[str]]:
+    """Collect bounded source files under an explicit root; skip symlinks and generated/vendor trees."""
+    base = Path(root).expanduser().resolve(strict=True)
+    if not base.is_dir():
+        raise ValueError("source-analysis root must be a directory")
+    max_files = max(1, min(int(max_files), 5000))
+    max_file_bytes = max(1, min(int(max_file_bytes), 2_000_000))
+    max_total_bytes = max(1, min(int(max_total_bytes), 100_000_000))
+    files: list[Path] = []
+    notes: list[str] = []
+    total = 0
+    for item in sorted(base.rglob("*")):
+        try:
+            relative = item.relative_to(base)
+            if any(part in _SKIP_DIRS or part.startswith(".") for part in relative.parts):
+                continue
+            if item.is_symlink() or not item.is_file() or item.suffix.lower() not in _SOURCE_SUFFIXES:
+                continue
+            resolved = item.resolve(strict=True)
+            if not resolved.is_relative_to(base):
+                notes.append(f"{relative.as_posix()}: symlink/path escape skipped")
+                continue
+            size = resolved.stat().st_size
+            if size > max_file_bytes:
+                notes.append(f"{relative.as_posix()}: file-size limit skipped")
+                continue
+            if len(files) >= max_files:
+                notes.append(f"source file count limit reached ({max_files})")
+                break
+            if total + size > max_total_bytes:
+                notes.append(f"total source byte limit reached ({max_total_bytes})")
+                break
+            files.append(resolved)
+            total += size
+        except OSError as exc:
+            notes.append(f"{item.name}: {type(exc).__name__}")
+    return files, notes

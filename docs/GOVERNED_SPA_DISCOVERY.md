@@ -31,3 +31,18 @@ The browser visits only the configured paths; it does not click forms or auto-su
 
 ## Release gate
 Run the real browser integration tests against the local SPA fixture, including positive and negative routes and a patched control. Then run the full test suite and an authorized staging pilot. No external target is authorized by this feature.
+
+## Optional local source analysis
+A local source tree can be supplied separately in the same auth/config JSON:
+```json
+{
+  "source_analysis": {
+    "enabled": true,
+    "root": "/absolute/path/to/authorized/source",
+    "max_files": 1000,
+    "max_file_bytes": 1000000,
+    "max_total_bytes": 50000000
+  }
+}
+```
+Only explicitly configured roots are read. The collector skips hidden, generated, vendor and dependency directories; it does not follow symlinks; it enforces file-count and byte limits. It records relative file paths, line numbers and route hints, not source contents. Static routes are inventory candidates, not proof of deployed endpoints or vulnerabilities.
