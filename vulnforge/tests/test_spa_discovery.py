@@ -14,6 +14,7 @@ def test_javascript_extracts_api_calls_and_dynamic_route_templates():
     result = discover_javascript({"bundle.js": source}, base_url=BASE)
     paths = {(r.method, r.path) for r in result.candidates}
     assert ("GET", "/api/orders/{orderId}") in paths
+    assert any("dynamic fetch" in x for x in result.unsupported)
     assert ("POST", "/api/orders") in paths
     assert ("ROUTE", "/api/accounts/{accountId}") in paths
     assert all("evil.example" not in r.path for r in result.candidates)

@@ -56,7 +56,8 @@ class GovernedBrowserDiscovery:
         request=route.request; method=str(request.method or "GET").upper(); url=str(request.url)
         resource=str(getattr(request,"resource_type","other") or "other").lower()
         async def block(reason):
-            self.blocked.append({"method":method,"url":url,"resource_type":resource,"reason":reason})
+            from ..core.redaction import redact_url_query_values
+            self.blocked.append({"method":method,"url":redact_url_query_values(url),"resource_type":resource,"reason":reason})
             await route.abort()
         if self.request_count>=self.max_requests: await block("browser request cap reached"); return
         self.request_count+=1
@@ -128,9 +129,11 @@ class GovernedBrowserDiscovery:
                     try:
                         response=await page.goto(url,wait_until="domcontentloaded",timeout=15000)
                         await page.wait_for_timeout(self.settle_ms)
-                        pages.append({"url":url,"status":int(response.status) if response else None,"state":"OBSERVED"})
+                        from ..core.redaction import redact_url_query_values
+                        pages.append({"url":redact_url_query_values(url),"status":int(response.status) if response else None,"state":"OBSERVED"})
                     except Exception as exc:
-                        pages.append({"url":url,"state":"INCOMPLETE","error_type":type(exc).__name__}); break
+                        from ..core.redaction import redact_url_query_values
+                        pages.append({"url":redact_url_query_values(url),"state":"INCOMPLETE","error_type":type(exc).__name__}); break
                 return {"status":"OBSERVED" if pages and all(p["state"]=="OBSERVED" for p in pages) else "INCOMPLETE",
                         "pages":pages,"request_count":self.request_count,"exchange_ids":list(self.exchanges),
                         "discovered_endpoints":sorted(self.candidates.values(),key=lambda x:(x["url"],x["method"])),
