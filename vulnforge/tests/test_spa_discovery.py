@@ -43,6 +43,7 @@ def test_axios_mutations_are_reported_not_added_as_routes():
     result = discover_javascript({"bundle.js": source}, base_url=BASE)
     assert ("GET", "/api/users") in {(r.method, r.path) for r in result.candidates}
     assert not any(r.method == "POST" for r in result.candidates)
+    assert not any(r.path == "/api/users" and r.method == "ROUTE" for r in result.candidates)
     assert any("state-changing axios method POST" in x for x in result.unsupported)
 
 def test_same_origin_normalizes_default_ports_and_rejects_url_credentials():

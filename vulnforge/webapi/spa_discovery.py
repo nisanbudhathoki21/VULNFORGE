@@ -28,7 +28,7 @@ _CALL_PATTERNS = (
 )
 _ROUTE_PATTERNS = (
     ("react-router", re.compile(r"\bpath\s*:\s*(['\"`])([^'\"`]+)\1")),
-    ("router-path", re.compile(r"\.(?:get|post|put|patch|delete|route)\s*\(\s*(['\"`])([^'\"`]+)\1", re.I)),
+    ("router-path", re.compile(r"\b(?:app|router|server|api|bp|blueprint|routes)\s*\.\s*(?:get|post|put|patch|delete|route)\s*\(\s*(['"\x60])([^'"\x60]+)\1", re.I)),
 )
 
 
@@ -129,6 +129,15 @@ def discover_javascript(sources: Mapping[str, str] | Iterable[tuple[str, str]], 
                 if kind == "axios" and method not in _ALLOWED_METHODS:
                     unsupported.append(f"{label}:{text.count(chr(10), 0, match.start()) + 1}: state-changing axios method {method} excluded")
                     continue
+                if kind == "axios-request":
+                    config_text = text[match.start():match.end() + 240]
+                    method_match = re.search(r"""\\bmethod\\s*:\\s*(['"])([A-Za-z]+)\1""", config_text, re.I)
+                    if method_match and method_match.group(2).upper() not in _ALLOWED_METHODS:
+                        unsupported.append(f"{label}:{text.count(chr(10), 0, match.start()) + 1}: state-changing axios config method {method_match.group(2).upper()} excluded")
+                        continue
+                    if re.search(r"\\bmethod\\s*:", config_text, re.I) and not method_match:
+                        unsupported.append(f"{label}:{text.count(chr(10), 0, match.start()) + 1}: dynamic axios config method")
+                        continue
                 if "${" in raw or "{" in raw and "}" not in raw:
                     unsupported.append(f"{label}:{text.count(chr(10), 0, match.start()) + 1}: dynamic {kind} URL")
                     continue
