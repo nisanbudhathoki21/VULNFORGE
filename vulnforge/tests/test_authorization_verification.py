@@ -21,6 +21,8 @@ def test_explicit_cross_account_test_verifies_and_redacts(mock_server,tmp_path):
     assert verified[0].state=="VERIFIED"
     assert "alice@example.test" not in str(verified[0].to_dict())
     assert result.context.tests[0]["status"]=="VERIFIED"
+    assert "id=1" not in result.context.tests[0]["endpoint"]
+    assert "REDACTED" in result.context.tests[0]["endpoint"]
     assert next(h for h in result.context.hypotheses if h.category=="object-level-authorization").status=="VERIFIED"
     phases={p.phase_id:p.status for p in result.context.phases}
     assert phases["phase-10"]=="PARTIAL" and phases["phase-11"]=="PARTIAL"

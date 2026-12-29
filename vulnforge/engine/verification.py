@@ -80,6 +80,8 @@ async def execute_authorization_tests(ctx):
         try:
             url=urljoin(ctx.config.target,spec["url"])
             target=urlsplit(ctx.config.target); requested=urlsplit(url)
+            if requested.username or requested.password:
+                raise ValueError("authorization test URLs must not embed credentials")
             if (requested.scheme,requested.hostname,requested.port)!=(target.scheme,target.hostname,target.port):
                 raise ValueError("authorization test URL must be same-origin as the scan target")
             owner_name=spec["owner_identity"]; other_name=spec["other_identity"]
@@ -90,7 +92,8 @@ async def execute_authorization_tests(ctx):
             if not sensitive: raise ValueError("at least one sensitive_fields entry is required")
             assertion=spec["identity_assertion"]; identity_header=str(assertion["header"])
             if not identity_header: raise ValueError("identity assertion response header is required")
-            record["endpoint"]=url
+            from ..core.redaction import redact_url_query_values
+            record["endpoint"]=redact_url_query_values(url)
             # Hypothesis and resource bindings are researcher-declared; raw credentials never enter the record.
             baseline=await ctx.requester.send("GET",url,headers={str(k):str(v) for k,v in owner.items()},module="authorization-test-baseline")
             cross1=await ctx.requester.send("GET",url,headers={str(k):str(v) for k,v in other.items()},module="authorization-test-cross-account")
