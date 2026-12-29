@@ -379,6 +379,50 @@ class FrontendIntelligenceStage(Stage):
         return ctx
 
 
+class BrowserDiscoveryStage(Stage):
+    name, title = "browser-discovery", "Governed JavaScript application discovery"
+
+    async def run(self, ctx: ScanContext) -> ScanContext:
+        import importlib.util
+        from ..core.profiles import get_profile
+        cfg = ctx.config.auth_data.get("browser_discovery", {})
+        if not isinstance(cfg, dict) or cfg.get("enabled") is not True:
+            ctx.emit("stage", "Browser discovery disabled; no browser session started")
+            return ctx
+        profile = get_profile(ctx.config.profile_name)
+        if not getattr(ctx.config, "active_requested", False) or not profile.allows_active:
+            ctx.emit("stage", "Browser discovery blocked: explicit active authorization and an active-capable profile are required")
+            return ctx
+        if importlib.util.find_spec("playwright") is None:
+            ctx.emit("stage", "Browser discovery unavailable: install the optional browser extra and Chromium")
+            return ctx
+        remaining = max(0, ctx.requester.budget.max_requests - ctx.requester.budget.sent)
+        if remaining < 1:
+            ctx.emit("stage", "Browser discovery blocked: no HTTP request budget remains")
+            return ctx
+        try:
+            from .browser_discovery import GovernedBrowserDiscovery
+            runner = GovernedBrowserDiscovery(
+                ctx.requester, ctx.authorization, ctx.config.target,
+                max_requests=min(int(cfg.get("max_requests", 30)), remaining),
+                max_pages=int(cfg.get("max_pages", 1)),
+                settle_ms=int(cfg.get("settle_ms", 700)),
+                storage_state=str(cfg.get("storage_state", "") or ""),
+            )
+            record = await runner.run(paths=cfg.get("paths", []))
+            ctx.browser_discovery = record
+            ctx.browser_discovered_endpoints = record.get("discovered_endpoints", [])
+            ctx.intelligence.setdefault("browser_discovery", record)
+            ctx.emit("stage", f"Browser discovery: {len(ctx.browser_discovered_endpoints)} observed API route candidate(s); {record.get('request_count', 0)} governed request(s); no finding promoted")
+        except (RuntimeError, ValueError, PermissionError, TypeError) as exc:
+            record = {"status": "NOT_RUN", "reason_type": type(exc).__name__,
+                      "discovered_endpoints": [], "finding_promoted": False}
+            ctx.browser_discovery = record
+            ctx.intelligence.setdefault("browser_discovery", record)
+            ctx.emit("stage", f"Browser discovery not run: {type(exc).__name__}")
+        return ctx
+
+
 class InventoryStage(Stage):
     name, title = "inventory", "Endpoint & parameter inventory"
 
@@ -398,6 +442,21 @@ class InventoryStage(Stage):
                     if canonicalize(raw_url)==endpoint.url:
                         source_refs.extend(refs)
                 endpoint.evidence_ids=sorted(set(endpoint.evidence_ids+source_refs))
+        # Runtime browser observations are inventory evidence, not vulnerability findings.
+        for item in getattr(ctx, "browser_discovered_endpoints", []):
+            try:
+                url = str(item["url"])
+                method = str(item.get("method", "GET")).upper()
+                allowed, reason = ctx.authorization.check(url, purpose="browser-runtime-inventory", method=method)
+                if not allowed:
+                    continue
+                ep = builder.add(make_endpoint(url, method, "browser-runtime"))
+                ep.status = int(item.get("status", 0) or 0)
+                ep.content_type = str(item.get("content_type", "") or "")
+                ep.evidence_ids = sorted(set(ep.evidence_ids + ([str(item["exchange_id"])] if item.get("exchange_id") else [])))
+                ep.scope_status = "IN_SCOPE"
+            except (KeyError, TypeError, ValueError):
+                continue
         # JS-discovered candidates: same-host only, scope-checked
         js_sources=getattr(ctx,"_js_candidate_sources",{})
         for cand in getattr(ctx, "_js_candidates", []):
@@ -1231,7 +1290,7 @@ class PassiveChecksStage(Stage):
 # ---------------------------------------------------------------------------
 STAGES: List[Stage] = [
     AuthGateStage(), HttpConfigureStage(), TargetServiceStage(), PassiveReconStage(),
-    CrawlStage(), JsAnalysisStage(), FrontendIntelligenceStage(), InventoryStage(), ApiModelStage(),
+    CrawlStage(), JsAnalysisStage(), FrontendIntelligenceStage(), BrowserDiscoveryStage(), InventoryStage(), ApiModelStage(),
     TechDetectStage(), PassiveChecksStage(), IntelligenceStage(), ApplicationModelStage(),
     SecurityModelStage(), HypothesisStage(), TestPlanningStage(), ControlledTestingStage(),
     VerificationStage(), CorrelationStage(), EvidenceValidationStage(), FindingFinalizationStage(),
@@ -1252,7 +1311,7 @@ async def _run_async(config: ScanConfig, authorization, event_fn: Optional[Calla
     tracker=PhaseTracker(); ctx.phases=tracker.phases
     result=ScanResult(context=ctx)
     active_stage=""
-    network_stages={"services","recon","crawl","api-model"}
+    network_stages={"services","recon","crawl","browser-discovery","api-model"}
     try:
         for stage in STAGES:
             # Observe the stop-file before any out-of-band DNS lookup or network stage.
