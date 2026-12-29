@@ -1,6 +1,7 @@
 from vulnforge.core.authorization import AuthorizationContext
 from vulnforge.core.store import Store
 from vulnforge.engine.orchestrator import ScanConfig, run_scan
+from vulnforge.engine.verification import _sensitive_values_match_baseline, expand_authorization_specs
 
 
 def test_explicit_cross_account_test_verifies_and_redacts(mock_server,tmp_path):
@@ -20,6 +21,8 @@ def test_explicit_cross_account_test_verifies_and_redacts(mock_server,tmp_path):
     assert verified[0].state=="VERIFIED"
     assert "alice@example.test" not in str(verified[0].to_dict())
     assert result.context.tests[0]["status"]=="VERIFIED"
+    assert "id=1" not in result.context.tests[0]["endpoint"]
+    assert "REDACTED" in result.context.tests[0]["endpoint"]
     assert next(h for h in result.context.hypotheses if h.category=="object-level-authorization").status=="VERIFIED"
     phases={p.phase_id:p.status for p in result.context.phases}
     assert phases["phase-10"]=="PARTIAL" and phases["phase-11"]=="PARTIAL"
@@ -49,6 +52,14 @@ def test_explicit_cross_account_test_verifies_and_redacts(mock_server,tmp_path):
     con=sqlite3.connect(tmp_path/"verify.db")
     raw=" ".join(r[0] for r in con.execute("select data_json from exchanges where url like '%/authz/orders%'"))
     assert "alice@example.test" not in raw and '"x-lab-user":"alice"' not in raw
+    bola_rows=con.execute("select data_json from exchanges where module like 'authorization-test-%'").fetchall()
+    assert len(bola_rows)==3
+    import json
+    for (stored,) in bola_rows:
+        exchange=json.loads(stored)
+        assert exchange["response_body"]==""
+        assert exchange["request_body"]==""
+        assert exchange["authorization_bodies_stored"] is False
 
 
 def test_authorization_plan_is_blocked_without_explicit_active_mode(mock_server):
@@ -71,3 +82,37 @@ def test_authorization_plan_is_blocked_without_explicit_active_mode(mock_server)
     assert authz["status"]=="BLOCKED"
     assert not result.context.verified_findings
     assert all(f.status!="VERIFIED" for f in result.context.findings)
+
+def test_masked_or_transformed_sensitive_values_do_not_confirm_bola():
+    baseline = {"owner": "alice", "email": "alice@example.test"}
+    masked = {"owner": "alice", "email": "a***@example.test"}
+    repeated_masked = {"owner": "alice", "email": "a***@example.test"}
+    assert not _sensitive_values_match_baseline(baseline, masked, repeated_masked, ["email"])
+    assert _sensitive_values_match_baseline(baseline, baseline, baseline, ["email"])
+    assert not _sensitive_values_match_baseline(baseline, baseline, baseline, [])
+
+def test_multi_identity_bola_specs_expand_without_openapi():
+    config = {
+        "identities": {
+            "owner": {"headers": {"X-Lab-User": "alice"}},
+            "viewer": {"headers": {"X-Lab-User": "bob"}},
+            "auditor": {"headers": {"X-Lab-User": "carol"}},
+        },
+        "authorization_tests": [{
+            "url": "/api/orders/synthetic-1",
+            "owner_identity": "owner",
+            "other_identities": ["viewer", "auditor"],
+            "owner_field": "owner_id",
+            "owner_value": "alice",
+            "sensitive_fields": ["email"],
+            "identity_assertion": {
+                "header": "X-Lab-User",
+                "owner_value": "alice",
+                "other_values": {"viewer": "bob", "auditor": "carol"},
+            },
+        }],
+    }
+    expanded = expand_authorization_specs(config)
+    assert [x["other_identity"] for x in expanded] == ["viewer", "auditor"]
+    assert [x["identity_assertion"]["other_value"] for x in expanded] == ["bob", "carol"]
+    assert all(x["url"] == "/api/orders/synthetic-1" for x in expanded)

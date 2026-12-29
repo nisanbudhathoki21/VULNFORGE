@@ -198,7 +198,7 @@ class Store:
         source=exchange if isinstance(exchange,dict) else {}
         module_name=str(source.get("module",""))
         browser_workflow=module_name=="browser-workflow"
-        force_sensitive_redaction=module_name in {"browser-workflow","sql-injection-validation"}
+        force_sensitive_redaction=module_name in {"browser-workflow","sql-injection-validation","authorization-test-baseline","authorization-test-cross-account","authorization-test-repeat"}
         redact=bool(redact or force_sensitive_redaction)
         safe_source=dict(source)
         if force_sensitive_redaction:
@@ -206,7 +206,8 @@ class Store:
             safe_source["request_body"]=""
             safe_source["response_body"]=""
             if browser_workflow: safe_source["browser_bodies_stored"]=False
-            else: safe_source["sql_probe_bodies_stored"]=False
+            elif module_name=="sql-injection-validation": safe_source["sql_probe_bodies_stored"]=False
+            else: safe_source["authorization_bodies_stored"]=False
         doc=redact_any(safe_source) if redact else safe_source
         header_names=set(SENSITIVE_HEADERS)
         header_names.update(str(name).lower() for name in (sensitive_headers or []))
@@ -393,7 +394,7 @@ class Store:
             redact_exchanges=not bool(getattr(ctx.config,"store_sensitive_http",False))
             for ex in getattr(ctx.requester, "exchanges", []):
                 module_name=str(getattr(ex,"module",""))
-                force_sensitive_redaction=module_name in {"browser-workflow","sql-injection-validation"}
+                force_sensitive_redaction=module_name in {"browser-workflow","sql-injection-validation","authorization-test-baseline","authorization-test-cross-account","authorization-test-repeat"}
                 browser_workflow=module_name=="browser-workflow"
                 should_redact=redact_exchanges or force_sensitive_redaction
                 exchange_doc=ex.to_dict()
@@ -401,7 +402,8 @@ class Store:
                     exchange_doc["request_body"]=""
                     exchange_doc["response_body"]=""
                     if browser_workflow: exchange_doc["browser_bodies_stored"]=False
-                    else: exchange_doc["sql_probe_bodies_stored"]=False
+                    elif module_name=="sql-injection-validation": exchange_doc["sql_probe_bodies_stored"]=False
+                    else: exchange_doc["authorization_bodies_stored"]=False
                     for field_name in ("request_headers","response_headers"):
                         mapping=exchange_doc.get(field_name,{})
                         if isinstance(mapping,dict):
