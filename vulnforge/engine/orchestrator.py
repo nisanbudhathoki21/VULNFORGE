@@ -1130,6 +1130,25 @@ class EvidenceValidationStage(Stage):
         return ctx
 
 
+class DetectionIntelligenceStage(Stage):
+    name, title = "detection-intelligence", "Execution-backed detection intelligence"
+
+    async def run(self, ctx):
+        from .detection_intelligence import build_detection_results
+        ctx.detection_results = build_detection_results(ctx)
+        counts = {}
+        for result in ctx.detection_results:
+            state = result.get("coverage_status", "untested")
+            counts[state] = counts.get(state, 0) + 1
+        ctx.intelligence["detection_intelligence"] = {
+            "results": len(ctx.detection_results),
+            "coverage_states": counts,
+            "confirmed": sum(1 for row in ctx.detection_results if row.get("verdict") == "confirmed"),
+        }
+        ctx.emit("stage", f"Detection intelligence: {len(ctx.detection_results)} execution-backed record(s)")
+        return ctx
+
+
 class FindingFinalizationStage(Stage):
     name, title = "finding-finalization", "Verified finding finalization"
     async def run(self,ctx):
@@ -1234,7 +1253,7 @@ STAGES: List[Stage] = [
     CrawlStage(), JsAnalysisStage(), FrontendIntelligenceStage(), InventoryStage(), ApiModelStage(),
     TechDetectStage(), PassiveChecksStage(), IntelligenceStage(), ApplicationModelStage(),
     SecurityModelStage(), HypothesisStage(), TestPlanningStage(), ControlledTestingStage(),
-    VerificationStage(), CorrelationStage(), EvidenceValidationStage(), FindingFinalizationStage(),
+    VerificationStage(), CorrelationStage(), EvidenceValidationStage(), DetectionIntelligenceStage(), FindingFinalizationStage(),
     CoverageStage(), RiskAnalysisStage(), ReportPreparationStage(),
 ]
 
