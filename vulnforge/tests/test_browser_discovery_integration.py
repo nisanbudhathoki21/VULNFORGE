@@ -55,15 +55,17 @@ def test_live_spa_fetch_is_captured_through_governed_requester():
             await requester.close()
 
     try:
-        record, exchanges = asyncio.run(execute())
-    except RuntimeError as exc:
-        if "executable" in str(exc).lower() or "chromium" in str(exc).lower():
-            pytest.skip(f"Chromium is unavailable: {type(exc).__name__}")
-        raise
-    assert record["status"] == "OBSERVED"
-    assert any(item["path_template"] == "/api/profile" for item in record["discovered_endpoints"])
-    assert record["finding_promoted"] is False
-    assert all(exchange.module == "browser-workflow" for exchange in exchanges)
-    server.shutdown()
-    server.server_close()
-    thread.join(timeout=2)
+        try:
+            record, exchanges = asyncio.run(execute())
+        except RuntimeError as exc:
+            if "executable" in str(exc).lower() or "chromium" in str(exc).lower():
+                pytest.skip(f"Chromium is unavailable: {type(exc).__name__}")
+            raise
+        assert record["status"] == "OBSERVED"
+        assert any(item["path_template"] == "/api/profile" for item in record["discovered_endpoints"])
+        assert record["finding_promoted"] is False
+        assert all(exchange.module == "browser-workflow" for exchange in exchanges)
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
