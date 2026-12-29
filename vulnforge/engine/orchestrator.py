@@ -493,7 +493,7 @@ class InventoryStage(Stage):
                 method = str(item.get("method", "GET")).upper()
                 if not route_path.startswith("/") or route_path.startswith("//") or "://" in route_path:
                     continue
-                url = urljoin(ctx.config.target.rstrip("/") + "/", route_path.lstrip("/"))
+                url = urljoin(ctx.config.target, route_path)
                 allowed, reason = ctx.authorization.check(url, purpose="source-route-inventory", method="GET")
                 if not allowed:
                     continue

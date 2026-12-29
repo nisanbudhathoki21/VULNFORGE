@@ -149,7 +149,7 @@ def verify_authorization_tests(ctx):
             and record.get("repeat_response_stable") is True
             and record.get("json_responses_valid") is True)
         record["status"]="VERIFIED" if proof else "CANDIDATE"
-        record["reproduction_status"]="VERIFIED" if proof else record.get("reproduction_status","CANDIDATE")
+        record["reproduction_status"]="VERIFIED" if proof else "CANDIDATE"
         h=hypotheses.get(record.get("hypothesis_id"))
         if h: h.status="VERIFIED" if proof else "DEEPER_TESTING"
         if not proof: continue
