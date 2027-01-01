@@ -94,8 +94,8 @@ def _scan_high(patched, tmp_path):
     html_path = tmp_path / ("high-patched.html" if patched else "high-vulnerable.html")
     write_json_report(result, str(json_path))
     write_html_report(result, str(html_path))
-    assert json_path.is_file() and '"schema_version": "1.0"' in json_path.read_text()
-    assert html_path.is_file() and "VulnForge" in html_path.read_text()
+    assert json_path.is_file() and '"schema_version": "1.0"' in json_path.read_text(encoding="utf-8")
+    assert html_path.is_file() and "VulnForge" in html_path.read_text(encoding="utf-8")
     return result, findings
 
 

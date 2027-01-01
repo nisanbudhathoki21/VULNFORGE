@@ -260,7 +260,8 @@ class PassiveReconStage(Stage):
         ctx.emit("stage", f"Recon: robots.txt={'yes' if robots.ok and robots.status == 200 else 'no'}, "
                           f"{len(ctx.pages_seed)} URL hints from robots/sitemap; {documents_fetched} sitemap document(s) fetched")
         # Initialize enhanced recon specialist
-        ctx.recon_specialist = ctx.recon_specialist or ReconSpecialist()
+        if not hasattr(ctx, "recon_specialist") or ctx.recon_specialist is None:
+            ctx.recon_specialist = ReconSpecialist()
         ctx.emit("recon-complete", f"Passive recon: {len(ctx.pages_seed)} URLs; specialist initialized")
         return ctx
 
@@ -332,7 +333,7 @@ class EnhancedReconStage(Stage):
                         # Add as parameter to first GET endpoint
                         get_eps = [ep for ep in ctx.endpoints.values() if ep.method == "GET" and ep.scope_status == "IN_SCOPE"]
                         if get_eps:
-                            get_eps[0].params.append(Parameter(name=param_name, location="query"))
+                            get_eps[0].params.append(Parameter(name=param_name, location="query", endpoint_url=get_eps[0].normalized))
                             new_params += 1
 
         # Generate API doc candidates
@@ -381,7 +382,8 @@ class EnhancedReconStage(Stage):
 
         # Build attack surface summary
         if ctx.endpoints:
-            surface = specialist.build_attack_surface(list(ctx.endpoints.values()))
+            endpoint_dicts = [{"url": ep.url, "method": ep.method, "params": ep.params} for ep in ctx.endpoints.values()]
+            surface = specialist.build_attack_surface(endpoint_dicts)
             ctx.attack_surface = surface
             ctx.emit("stage", f"Enhanced recon: {new_endpoints} new endpoints, {new_params} new params, "
                       f"{tech_discovered} tech fingerprints, API docs: {api_checked} checked; "
@@ -1443,7 +1445,7 @@ class AgentVerificationStage(Stage):
                         bus=ctx.bus,
                         priorities=None,
                         task_scheduler=None,
-                        budget_tracker=None,
+                        budget_tracker=getattr(ctx.requester, 'budget', None) if ctx.requester else None,
                         agent_registry=registry
                     )
 

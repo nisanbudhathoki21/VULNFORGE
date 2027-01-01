@@ -393,7 +393,7 @@ class AuthSessionAgentVerifier(AgentVerifier):
                 login_sid = self._analyze_session_id_change(initial_cookies, post_login_cookies)
 
                 # DIFF VERIFICATION: Compare session behavior
-                if login_sid.get("changed") == False and login_sid.get("sid"):
+                if login_sid.get("changed") is False and login_sid.get("sid"):
                     # Session didn't change after login - vulnerability
                     vulnerable = True
                     observations.append({

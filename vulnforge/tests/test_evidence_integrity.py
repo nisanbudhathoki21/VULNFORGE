@@ -35,7 +35,7 @@ def test_init_creates_a_private_keyring_outside_any_database(tmp_path):
     assert kf.exists() and doc["active"] in [k["kid"] for k in doc["keys"]]
     if os.name == "posix":
         assert oct(kf.stat().st_mode & 0o777) == "0o600"
-    assert set(json.loads(kf.read_text())) == {"format", "version", "active", "keys"}
+    assert set(json.loads(kf.read_text(encoding="utf-8"))) == {"format", "version", "active", "keys"}
 
 
 def test_init_refuses_to_overwrite_an_existing_keyring(tmp_path):
@@ -59,7 +59,7 @@ def test_corrupt_keyring_is_refused_not_regenerated(tmp_path):
     os.chmod(kf, 0o600)                                     # permissions are fine; the content is not
     with pytest.raises(K.KeyringCorrupt):
         K.load(kf)
-    assert kf.read_text() == "{ not json"                   # untouched
+    assert kf.read_text(encoding="utf-8") == "{ not json"                   # untouched
 
 
 def test_key_whose_id_does_not_match_its_material_is_corrupt(tmp_path):
@@ -196,7 +196,7 @@ def test_sealed_record_and_keyring_status_contain_no_key_material(tmp_path):
     doc = K.init(kf)
     sealed_text = json.dumps(K.seal(RECORD, doc)) + json.dumps(K.status(kf))
     assert not K.contains_key_material(sealed_text, doc)
-    assert K.contains_key_material(kf.read_text(), doc)     # the detector does detect material in the key file
+    assert K.contains_key_material(kf.read_text(encoding="utf-8"), doc)     # the detector does detect material in the key file
 
 
 def test_fingerprint_digests_agree_across_processes_that_share_the_keyring(tmp_path):

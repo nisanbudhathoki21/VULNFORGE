@@ -322,7 +322,7 @@ async def execute_agent_verifications(ctx: ScanContext, hypotheses: List[Hypothe
             bus=ctx.bus,
             priorities=None,
             task_scheduler=None,
-            budget_tracker=None,
+            budget_tracker=getattr(ctx.requester, 'budget', None) if ctx.requester else None,
             agent_registry=registry
         )
 
