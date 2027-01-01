@@ -136,12 +136,20 @@ async def execute_json_type_confusion_tests(ctx) -> None:
     from ..research import runner as R
     from .active_file_checks import class_selected
 
-    if ctx.stopped or not class_selected(ctx, CLASS_ID):
+    if not class_selected(ctx, CLASS_ID):
         return  # unselected registry class: no candidate records and no requests
     candidates, skipped = discover(ctx)
     for item in skipped:
         ctx.tests.append(_skip_record(item, status="NOT_RUN"))
     if not candidates:
+        return
+    if ctx.stopped or ctx.authorization.stopped:
+        for cand in candidates:
+            ctx.tests.append(_skip_record({
+                "state": "NOT_TESTED", "endpoint": cand.request_url, "parameter": cand.field,
+                "method": cand.method, "source": cand.source,
+                "reason": "request budget exhausted before this check could run",
+            }))
         return
     if ctx.requester is None:
         for cand in candidates:
