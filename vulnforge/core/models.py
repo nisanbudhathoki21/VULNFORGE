@@ -357,6 +357,7 @@ class ScanContext:
     application_model: Optional[ApplicationModel] = None
     hypotheses: List[HypothesisRecord] = field(default_factory=list)
     tests: List[Dict[str, Any]] = field(default_factory=list)
+    detection_results: List[Dict[str, Any]] = field(default_factory=list)
     verified_findings: List[Finding] = field(default_factory=list)
     risk_summary: Dict[str, Any] = field(default_factory=dict)
     test_plan: List[PlannedTest] = field(default_factory=list)

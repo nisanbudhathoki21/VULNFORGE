@@ -30,6 +30,7 @@ from .fingerprint import fingerprint_pages
 from .inventory import InventoryBuilder
 from .jsanalysis import analyze_js
 from .normalize import canonicalize
+from .recon_specialist import ReconSpecialist
 
 
 @dataclass
@@ -258,6 +259,143 @@ class PassiveReconStage(Stage):
         ctx.seed_provenance=provenance
         ctx.emit("stage", f"Recon: robots.txt={'yes' if robots.ok and robots.status == 200 else 'no'}, "
                           f"{len(ctx.pages_seed)} URL hints from robots/sitemap; {documents_fetched} sitemap document(s) fetched")
+        # Initialize enhanced recon specialist
+        if not hasattr(ctx, "recon_specialist") or ctx.recon_specialist is None:
+            ctx.recon_specialist = ReconSpecialist()
+        ctx.emit("recon-complete", f"Passive recon: {len(ctx.pages_seed)} URLs; specialist initialized")
+        return ctx
+
+
+class EnhancedReconStage(Stage):
+    """Enhanced recon with multi-strategy endpoint and technology discovery."""
+    name, title = "enhanced-recon", "Enhanced reconnaissance"
+
+    async def run(self, ctx):
+        """Execute enhanced reconnaissance with multiple discovery strategies."""
+        from .recon_specialist import ReconSpecialist
+
+        if not getattr(ctx, "config", None) or not ctx.config.active_requested:
+            ctx.emit("stage", "Enhanced recon: skipped (active testing not authorized)")
+            return ctx
+
+        specialist = getattr(ctx, "recon_specialist", None)
+        if specialist is None:
+            specialist = ReconSpecialist()
+            ctx.recon_specialist = specialist
+
+        # Analyze existing pages for new endpoints
+        new_endpoints = 0
+        if hasattr(ctx, "pages") and ctx.pages:
+            for page in ctx.pages:
+                html = page.response_body or ""
+                base_url = page.url or ctx.config.target
+                candidates = specialist.discover_from_html(html, base_url)
+                for candidate in candidates[:10]:  # Limit to avoid budget exhaustion
+                    allowed, reason = ctx.authorization.check(candidate, purpose="enhanced-recon", method="GET")
+                    if not allowed:
+                        continue
+                    # Check if already in endpoints
+                    already_exists = any(
+                        ep.url == candidate and ep.method == "GET"
+                        for ep in ctx.endpoints.values()
+                    )
+                    if not already_exists:
+                        # Add as new endpoint with minimal params
+                        from ..core.models import Endpoint, Parameter
+                        new_ep = Endpoint(
+                            url=candidate,
+                            normalized=candidate,
+                            method="GET",
+                            scope_status="IN_SCOPE",
+                            source="enhanced-recon-html-analysis",
+                            evidence_ids=[page.exchange_id] if page.exchange_id else []
+                        )
+                        ctx.endpoints[candidate] = new_ep
+                        new_endpoints += 1
+
+        # Extract parameters from analyzed pages
+        new_params = 0
+        if hasattr(ctx, "pages") and ctx.pages:
+            for page in ctx.pages[:5]:  # Limit to first 5 pages
+                html = page.response_body or ""
+                extracted = specialist.extract_parameters(html)
+                for param_name in extracted[:5]:  # Limit per page
+                    # Check if param already discovered
+                    found = False
+                    for ep in ctx.endpoints.values():
+                        for p in ep.params:
+                            if p.name == param_name:
+                                found = True
+                                break
+                        if found:
+                            break
+                    if not found:
+                        # Add as parameter to first GET endpoint
+                        get_eps = [ep for ep in ctx.endpoints.values() if ep.method == "GET" and ep.scope_status == "IN_SCOPE"]
+                        if get_eps:
+                            get_eps[0].params.append(Parameter(name=param_name, location="query", endpoint_url=get_eps[0].normalized))
+                            new_params += 1
+
+        # Generate API doc candidates
+        api_candidates = specialist.generate_api_candidates(ctx.config.target)
+        api_checked = 0
+        for api_url in api_candidates[:5]:  # Limit for budget
+            allowed, reason = ctx.authorization.check(api_url, purpose="api-doc-discovery", method="GET")
+            if not allowed:
+                continue
+            api_checked += 1
+            resp = await ctx.requester.send("GET", api_url, module="api-doc-discovery")
+            if resp and resp.status == 200:
+                html = resp.response_body or ""
+                # Extract new endpoints from API docs
+                candidates = specialist.discover_from_html(html, api_url)
+                for candidate in candidates[:5]:
+                    allowed2, _ = ctx.authorization.check(candidate, purpose="enhanced-recon", method="GET")
+                    if allowed2:
+                        already_exists = any(
+                            ep.url == candidate and ep.method == "GET"
+                            for ep in ctx.endpoints.values()
+                        )
+                        if not already_exists:
+                            from ..core.models import Endpoint, Parameter
+                            new_ep = Endpoint(
+                                url=candidate,
+                                normalized=candidate,
+                                method="GET",
+                                scope_status="IN_SCOPE",
+                                source="api-doc-discovery",
+                                evidence_ids=[resp.exchange_id] if hasattr(resp, 'exchange_id') else []
+                            )
+                            ctx.endpoints[candidate] = new_ep
+                            new_endpoints += 1
+
+        # Technology fingerprinting on observed pages
+        tech_discovered = 0
+        if hasattr(ctx, "pages") and ctx.pages:
+            for page in ctx.pages[:10]:  # Sample for budget
+                html = page.response_body or ""
+                headers = getattr(page, "response_headers", {}) or {}
+                url = page.url or ctx.config.target
+                detected = specialist.fingerprint_technologies(headers, html, url)
+                if detected:
+                    tech_discovered += len(set(detected))
+
+        # Build attack surface summary
+        if ctx.endpoints:
+            endpoint_dicts = [{"url": ep.url, "method": ep.method, "params": ep.params} for ep in ctx.endpoints.values()]
+            surface = specialist.build_attack_surface(endpoint_dicts)
+            ctx.attack_surface = surface
+            ctx.emit("stage", f"Enhanced recon: {new_endpoints} new endpoints, {new_params} new params, "
+                      f"{tech_discovered} tech fingerprints, API docs: {api_checked} checked; "
+                      f"surface: {surface['total_endpoints']} total, {surface.get('api_endpoints',0)} API, "
+                      f"{surface.get('admin_endpoints',0)} admin")
+        else:
+            ctx.emit("stage", f"Enhanced recon: analyzed {len(ctx.pages) if ctx.pages else 0} pages; "
+                      f"{new_endpoints} new endpoints, {new_params} new params")
+
+        ctx.stats.enhanced_recon_endpoints = new_endpoints
+        ctx.stats.enhanced_recon_params = new_params
+        ctx.stats.enhanced_recon_tech_discovered = tech_discovered
         return ctx
 
 
@@ -1130,6 +1268,25 @@ class EvidenceValidationStage(Stage):
         return ctx
 
 
+class DetectionIntelligenceStage(Stage):
+    name, title = "detection-intelligence", "Execution-backed detection intelligence"
+
+    async def run(self, ctx):
+        from .detection_intelligence import build_detection_results
+        ctx.detection_results = build_detection_results(ctx)
+        counts = {}
+        for result in ctx.detection_results:
+            state = result.get("coverage_status", "untested")
+            counts[state] = counts.get(state, 0) + 1
+        ctx.intelligence["detection_intelligence"] = {
+            "results": len(ctx.detection_results),
+            "coverage_states": counts,
+            "confirmed": sum(1 for row in ctx.detection_results if row.get("verdict") == "confirmed"),
+        }
+        ctx.emit("stage", f"Detection intelligence: {len(ctx.detection_results)} execution-backed record(s)")
+        return ctx
+
+
 class FindingFinalizationStage(Stage):
     name, title = "finding-finalization", "Verified finding finalization"
     async def run(self,ctx):
@@ -1204,6 +1361,169 @@ class ReportPreparationStage(Stage):
         return ctx
 
 
+class AgentVerificationStage(Stage):
+    """Agent verification stage - runs differential verification on agent-generated hypotheses."""
+
+    name, title = "agent-verification", "Agent hypothesis differential verification"
+
+    async def run(self, ctx):
+        """Execute differential verification for agent-generated hypotheses."""
+        from .agent_verification import get_agent_verifier, list_agent_verifiers
+        from .differential_engine import differential_verify, BaselineObservation, TestObservation, ControlObservation
+
+        if not getattr(ctx.config, "active_requested", False):
+            ctx.emit("stage", "Agent verification: skipped (active testing not authorized)")
+            return ctx
+
+        from ..core.profiles import get_profile
+        safety_profile = get_profile(ctx.config.profile_name)
+        if not safety_profile.allows_active:
+            ctx.emit("stage", "Agent verification: skipped (safety mode does not permit active testing)")
+            return ctx
+
+        if ctx.authorization.stopped:
+            ctx.emit("stage", "Agent verification: skipped (network stop active)")
+            return ctx
+
+        agent_hypotheses = [h for h in ctx.hypotheses if h.status in ("ACTIVE", "KEEP")]
+
+        if not agent_hypotheses:
+            ctx.emit("stage", "Agent verification: no active hypotheses to verify")
+            return ctx
+
+        ctx.emit("stage", f"Agent verification: {len(agent_hypotheses)} hypothesis(es) to verify")
+
+        hypotheses_by_agent = {}
+        for h in agent_hypotheses:
+            from .agent_verification import _get_agent_for_category
+            agent_id = _get_agent_for_category(h.category)
+            if agent_id:
+                hypotheses_by_agent.setdefault(agent_id, []).append(h)
+
+        verified_count = 0
+
+        for agent_id, hypotheses in hypotheses_by_agent.items():
+            verifier = get_agent_verifier(agent_id)
+            if not verifier:
+                continue
+
+            verifier.set_context(ctx._agent_context if hasattr(ctx, '_agent_context') else None)
+
+            for hypothesis in hypotheses:
+                from .agent_verification import VerificationSpec
+                spec = VerificationSpec(
+                    class_id=hypothesis.category,
+                    hypothesis_id=hypothesis.hypothesis_id,
+                    target_url=hypothesis.endpoint or "",
+                    target_parameter=hypothesis.parameter or "",
+                    method="GET",
+                    test_strategy=hypothesis.test_strategy or "",
+                    request_cost=hypothesis.request_cost or 1,
+                    risk_level=hypothesis.risk or "LOW_READ_ONLY",
+                )
+
+                try:
+                    from .agents.bus import EvidenceGraph, HypothesisExchange, AgentBus
+                    from .agents import get_registry
+
+                    if not hasattr(ctx, 'evidence_graph') or ctx.evidence_graph is None:
+                        ctx.evidence_graph = EvidenceGraph()
+                    if not hasattr(ctx, 'hypothesis_exchange') or ctx.hypothesis_exchange is None:
+                        ctx.hypothesis_exchange = HypothesisExchange()
+                    if not hasattr(ctx, 'bus') or ctx.bus is None:
+                        ctx.bus = AgentBus()
+
+                    registry = get_registry()
+                    from .agents.base import AgentContext
+                    agent_ctx = AgentContext(
+                        scan_context=ctx,
+                        requester=ctx.requester,
+                        authorization=ctx.authorization,
+                        requester_lock=getattr(ctx, 'requester_lock', None),
+                        hypothesis_exchange=ctx.hypothesis_exchange,
+                        evidence_graph=ctx.evidence_graph,
+                        bus=ctx.bus,
+                        priorities=None,
+                        task_scheduler=None,
+                        budget_tracker=getattr(ctx.requester, 'budget', None) if ctx.requester else None,
+                        agent_registry=registry
+                    )
+
+                    verifier.set_context(agent_ctx)
+                    result = await verifier.verify(spec)
+
+                    ctx.tests.append({
+                        "test_id": result.test_id,
+                        "hypothesis_id": result.hypothesis_id,
+                        "type": result.class_id,
+                        "status": result.status,
+                        "reproduction_status": result.reproduction_status,
+                        "endpoint": spec.target_url,
+                        "vulnerable": result.vulnerable,
+                        "observations": result.observations,
+                        "exchange_ids": result.exchange_ids,
+                        "verification_details": result.verification_details,
+                        "started_at": result.started_at,
+                        "finished_at": result.finished_at,
+                    })
+
+                    if result.vulnerable and result.evidence:
+                        finding = verifier._create_finding(
+                            title=f"Agent verified: {spec.class_id}",
+                            category=spec.class_id,
+                            severity="medium",
+                            description=f"Agent {verifier.agent_name} verified {spec.class_id} at {spec.target_url}",
+                            endpoint=spec.target_url,
+                            evidence=result.evidence,
+                            remediation=result.verification_details.get("remediation", ""),
+                            impact=result.verification_details.get("impact", ""),
+                            cwe=result.verification_details.get("cwe", ""),
+                            owasp=result.verification_details.get("owasp", ""),
+                            confidence=result.confidence,
+                        )
+                        finding.id = f"VF-{verifier.agent_id}-{uuid.uuid4().hex[:8]}"
+                        ctx.findings.append(finding)
+                        result.verification_details["finding_id"] = finding.id
+                        verified_count += 1
+
+                except Exception as e:
+                    ctx.emit("agent-verification-error", f"{agent_id}: {e}")
+
+        ctx.emit("stage", f"Agent verification: {verified_count} verified finding(s) from agent hypotheses")
+        return ctx
+
+
+class IndependentReviewStage(Stage):
+    """Independent review stage for false positive reduction."""
+
+    name, title = "independent-review", "Independent finding review"
+
+    async def run(self, ctx):
+        if not getattr(ctx.config, "active_requested", False):
+            ctx.emit("stage", "Independent review: skipped (active testing not authorized)")
+            return ctx
+
+        verified_findings = [f for f in ctx.findings if f.status == "VERIFIED"]
+        if not verified_findings:
+            ctx.emit("stage", "Independent review: no verified findings to review")
+            return ctx
+
+        ctx.emit("stage", f"Independent review: {len(verified_findings)} verified finding(s) to review")
+
+        from .independent_review import run_independent_review
+
+        review_results = await run_independent_review(ctx)
+
+        confirmed = sum(1 for r in review_results if r.verdict.value == "CONFIRMED")
+        rejected = sum(1 for r in review_results if r.verdict.value == "REJECTED")
+        inconclusive = sum(1 for r in review_results if r.verdict.value == "INCONCLUSIVE")
+        needs_more = sum(1 for r in review_results if r.verdict.value == "NEEDS_MORE_EVIDENCE")
+
+        ctx.emit("stage", f"Independent review: {confirmed} confirmed, {rejected} rejected, {inconclusive} inconclusive, {needs_more} need more evidence")
+
+        return ctx
+
+
 class PassiveChecksStage(Stage):
     name, title = "passive-checks", "Passive security checks"
     async def run(self, ctx):
@@ -1231,10 +1551,11 @@ class PassiveChecksStage(Stage):
 # ---------------------------------------------------------------------------
 STAGES: List[Stage] = [
     AuthGateStage(), HttpConfigureStage(), TargetServiceStage(), PassiveReconStage(),
-    CrawlStage(), JsAnalysisStage(), FrontendIntelligenceStage(), InventoryStage(), ApiModelStage(),
+    CrawlStage(), JsAnalysisStage(), FrontendIntelligenceStage(), InventoryStage(), EnhancedReconStage(),
+    ApiModelStage(),
     TechDetectStage(), PassiveChecksStage(), IntelligenceStage(), ApplicationModelStage(),
     SecurityModelStage(), HypothesisStage(), TestPlanningStage(), ControlledTestingStage(),
-    VerificationStage(), CorrelationStage(), EvidenceValidationStage(), FindingFinalizationStage(),
+    AgentVerificationStage(), VerificationStage(), IndependentReviewStage(), CorrelationStage(), EvidenceValidationStage(), DetectionIntelligenceStage(), FindingFinalizationStage(),
     CoverageStage(), RiskAnalysisStage(), ReportPreparationStage(),
 ]
 
@@ -1252,7 +1573,7 @@ async def _run_async(config: ScanConfig, authorization, event_fn: Optional[Calla
     tracker=PhaseTracker(); ctx.phases=tracker.phases
     result=ScanResult(context=ctx)
     active_stage=""
-    network_stages={"services","recon","crawl","api-model"}
+    network_stages={"services","recon","crawl","api-model","enhanced-recon"}
     try:
         for stage in STAGES:
             # Observe the stop-file before any out-of-band DNS lookup or network stage.
