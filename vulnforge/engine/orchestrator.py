@@ -1183,6 +1183,10 @@ class ControlledTestingStage(Stage):
     name, title = "controlled-test", "Controlled test execution"
     async def run(self,ctx):
         if ctx.authorization.stopped:
+            # Preserve explicit JSON candidates as NOT_RUN records even when an earlier
+            # stage exhausted the scan budget. Discovery is local-only and sends no requests.
+            from .json_type_confusion import execute_json_type_confusion_tests
+            await execute_json_type_confusion_tests(ctx)
             ctx.emit("stage","Controlled testing skipped: network stop is active")
         else:
             from .verification import execute_authorization_tests
