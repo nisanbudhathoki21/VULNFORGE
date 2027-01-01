@@ -146,9 +146,12 @@ async def execute_json_type_confusion_tests(ctx) -> None:
     if ctx.stopped or ctx.authorization.stopped:
         for cand in candidates:
             ctx.tests.append(_skip_record({
-                "state": "NOT_TESTED", "endpoint": cand.request_url, "parameter": cand.field,
-                "method": cand.method, "source": cand.source,
-                "reason": "request budget exhausted before this check could run",
+                "state": "NOT_TESTED",
+                "endpoint": cand.request_url,
+                "parameter": cand.field,
+                "method": cand.method,
+                "source": cand.source,
+                "reason": "request budget or authorization stop prevented this check from running",
             }))
         return
     if ctx.requester is None:

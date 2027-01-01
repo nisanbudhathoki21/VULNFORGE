@@ -152,6 +152,7 @@ class ReconSpecialist:
         "nginx": [{"header": "server", "pattern": "nginx"}],
         "apache": [{"header": "server", "pattern": "Apache"}],
         "iis": [{"header": "server", "pattern": "Microsoft-IIS|IIS/"}],
+        "tomcat": [{"header": "server", "pattern": "Tomcat"}],
         "traefik": [{"header": "server", "pattern": "Traefik"}],
         "envoy": [{"header": "server", "pattern": "envoy"}],
         "haproxy": [{"header": "server", "pattern": "haproxy"}],
@@ -203,7 +204,7 @@ class ReconSpecialist:
         "nuxt": [r"__NUXT__"],
         "gatsby": [r"___gatsby", r"gatsby-\d"],
         "svelte": [r"__SVELTE__|svelte\.(js|ts)", r"data-svelte"],
-        "ember": [r"ember(-data)?", r"data-ember"],
+        "ember": [r"ember(-data)?", r"data-ember", r"ember-qunit"],
         "vuejs": [r"vue(-js)?\.(min\.js)?", r"__VUE__"],
         "angularjs": [r"ng(?:\.|\-)?app", r"ng-controller", r"ng-model"],
         "angular": [r"@angular/core", r"angular\.js"],
@@ -211,7 +212,8 @@ class ReconSpecialist:
         "struts": [r"struts", r"action!="],
         "express": [r"express\.json", r"app\.use\(.*\)"],
         "fastify": [r"fastify", r"fast-\d+"],
-        " NestJS": [r"@nestjs", r"__nestjs"],
+        "nestjs": [r"@nestjs", r"__nestjs"],
+        "backbone": [r"Backbone\(", r"Marionette\(", r"LayoutView"],
     }
 
     # JavaScript framework markers
@@ -224,7 +226,7 @@ class ReconSpecialist:
         "nuxt": ["__NUXT__", "nuxt.config", "nuxtServerInit"],
         "gatsby": ["___ Gatsby ?", "gatsby-", "navigate("],
         "ember": ["ember(", "ember-data", "ember-qunit"],
-        "backbone": ["Backbone(", " Marionette(", "LayoutView"],
+        "backbone": ["Backbone(", "Marionette(", "LayoutView"],
     }
 
     def __init__(self):

@@ -1181,13 +1181,18 @@ class TestPlanningStage(Stage):
 
 class ControlledTestingStage(Stage):
     name, title = "controlled-test", "Controlled test execution"
-    async def run(self,ctx):
+
+    async def run(self, ctx):
         if ctx.authorization.stopped:
-            # Preserve explicit JSON candidates as NOT_RUN records even when an earlier
-            # stage exhausted the scan budget. Discovery is local-only and sends no requests.
+            # Preserve explicit JSON candidates without sending requests.
             from .json_type_confusion import execute_json_type_confusion_tests
+
             await execute_json_type_confusion_tests(ctx)
-            ctx.emit("stage","Controlled testing skipped: network stop is active")
+
+            ctx.emit(
+                "stage",
+                "Controlled testing skipped: network stop is active"
+            )
         else:
             from .verification import execute_authorization_tests
             from .cors_verification import execute_cors_tests
@@ -1195,8 +1200,12 @@ class ControlledTestingStage(Stage):
             from .sql_injection_verification import execute_sql_injection_tests
             from .reflection_verification import execute_reflection_tests
             from .json_type_confusion import execute_json_type_confusion_tests
-            from .active_file_checks import execute_traversal_tests, execute_exposure_probes
+            from .active_file_checks import (
+                execute_traversal_tests,
+                execute_exposure_probes,
+            )
             from .auth_session_checks import execute_identity_probes
+
             await execute_authorization_tests(ctx)
             await execute_cors_tests(ctx)
             await execute_open_redirect_tests(ctx)
@@ -1206,11 +1215,18 @@ class ControlledTestingStage(Stage):
             await execute_traversal_tests(ctx)
             await execute_exposure_probes(ctx)
             await execute_identity_probes(ctx)
+
             from .workflow_execution import execute_read_only_workflows
             from .browser_workflow import execute_browser_workflows
+
             await execute_read_only_workflows(ctx)
             await execute_browser_workflows(ctx)
-        ctx.emit("stage",f"Controlled tests executed: {len(ctx.tests)}; no signal is promoted at this stage")
+
+        ctx.emit(
+            "stage",
+            f"Controlled tests executed: {len(ctx.tests)}; "
+            "no signal is promoted at this stage"
+        )
         return ctx
 
 
